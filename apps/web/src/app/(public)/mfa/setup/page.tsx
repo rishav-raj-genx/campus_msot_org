@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { getSetting } from "@campus-msot/core/settings";
+
 import { MfaSetupForm } from "./mfa-setup-form";
 
 import type { Metadata } from "next";
@@ -20,6 +22,10 @@ export default async function MfaSetupPage() {
   if (ctx.session.user.twoFactorEnabled === true) {
     redirect("/");
   }
+  // Phase 7: HQ may require TOTP for campus admins (security.requireMfaForCampusAdmins).
+  const campusAdminRequired =
+    ctx.grants.some((grant) => grant.role === "campus_admin") &&
+    (await getSetting(undefined, "security.requireMfaForCampusAdmins"));
 
   return (
     <section className="mx-auto flex w-full max-w-md flex-col gap-5 rounded-card border border-border-subtle bg-surface-raised p-6 shadow-raised">
@@ -39,6 +45,19 @@ export default async function MfaSetupPage() {
           <p>
             Super Admin accounts must enrol an authenticator app before accessing the rest of Campus
             MSOT.
+          </p>
+        </div>
+      ) : null}
+
+      {ctx.mfaSatisfied && campusAdminRequired ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-control border border-warning-border bg-warning-bg p-3 text-sm text-warning-fg"
+        >
+          <AlertTriangleIcon className="mt-0.5" />
+          <p>
+            Mirai HQ requires campus admins to enrol an authenticator app before using the admin
+            console.
           </p>
         </div>
       ) : null}

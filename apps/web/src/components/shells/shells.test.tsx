@@ -42,11 +42,19 @@ describe("nav config", () => {
     ...HQ_NAV,
   ];
 
-  it("all planned entries name the phase that delivers them; Phase 4–6 entries are live", () => {
+  it("all planned entries name the phase that delivers them; Phase 4–7 entries are live", () => {
     const liveIds = new Set(["sign-in", "practice", "about", "help", "privacy", "terms"]);
+    // Phase 6 ships /app; Phase 7 ships HQ structure/admins/settings; Phase 8 ships student lists.
+    const liveHrefs = new Set([
+      "/app",
+      "/admin/students",
+      "/hq/campuses",
+      "/hq/admins",
+      "/hq/students",
+      "/hq/settings",
+    ]);
     for (const item of all) {
-      // Phase 6 ships the member home, so the member Overview tab (/app) is live.
-      const live = liveIds.has(item.id) || (item.id === "overview" && item.href === "/app");
+      const live = liveIds.has(item.id) || liveHrefs.has(item.href);
       expect(item.status, item.id).toBe(live ? "live" : "planned");
       expect(item.deliveredBy.length, item.id).toBeGreaterThan(0);
     }
@@ -76,7 +84,7 @@ describe("nav config", () => {
 
   it("visibleNav hides planned entries unless asked; isActive matches zone roots exactly", () => {
     const items = [live("a", "/admin/students"), ...ADMIN_NAV];
-    expect(visibleNav(items).map((i) => i.id)).toEqual(["a"]);
+    expect(visibleNav(items).map((i) => i.id)).toEqual(["a", "students"]);
     expect(visibleNav(items, { includePlanned: true })).toHaveLength(items.length);
     expect(isActive(live("x", "/admin"), "/admin")).toBe(true);
     expect(isActive(live("x", "/admin"), "/admin/students")).toBe(false);
@@ -171,10 +179,36 @@ describe("shells", () => {
     });
   });
 
-  it("HqShell renders the campus-selector slot and no menu when there is no live nav", () => {
+  it("HqShell renders the campus-selector slot and its live nav (Campuses, Phase 7)", () => {
+    render(
+      <HqShell
+        pathname="/hq/campuses"
+        campusSelector={
+          <label>
+            Campus{" "}
+            <select>
+              <option>All campuses</option>
+            </select>
+          </label>
+        }
+      >
+        <h1>HQ</h1>
+      </HqShell>,
+    );
+    expect(screen.getByRole("combobox", { name: "Campus" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "HQ navigation" })).getByRole("link", {
+        name: "Campuses",
+      }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("HqShell renders no menu when there is no live nav", () => {
     render(
       <HqShell
         pathname="/hq"
+        nav={[]}
         campusSelector={
           <label>
             Campus{" "}

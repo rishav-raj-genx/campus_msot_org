@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 
-import { type Executor, schema } from "@campus-msot/db";
+import { getDb, type Executor, schema } from "@campus-msot/db";
 
 import { isSettingKey, SETTINGS, type SettingKey, type SettingValue } from "./registry";
 
@@ -34,13 +34,16 @@ function assertKnown(key: string): asserts key is SettingKey {
   if (!isSettingKey(key)) throw new SettingValidationError(key, ["unknown setting key"]);
 }
 
-/** Current value of `key`: the stored row (validated) or, if there is none, the default. */
+/**
+ * Current value of `key`: the stored row (validated) or, if there is none, the default. Pass
+ * `undefined` for `db` to use the default pool (server components cannot import @campus-msot/db).
+ */
 export async function getSetting<K extends SettingKey>(
-  db: Executor,
+  db: Executor | undefined,
   key: K,
 ): Promise<SettingValue<K>> {
   assertKnown(key);
-  const rows = await db
+  const rows = await (db ?? getDb())
     .select({ value: schema.systemSetting.value })
     .from(schema.systemSetting)
     .where(eq(schema.systemSetting.key, key))
@@ -68,4 +71,42 @@ export async function setSetting<K extends SettingKey>(
       set: { value: parsed, updatedBy },
     });
   return parsed;
+}
+
+export interface SettingDetails<K extends SettingKey> {
+  readonly key: K;
+  readonly value: SettingValue<K>;
+  readonly defaultValue: SettingValue<K>;
+  /** True when no row is stored (the default applies). */
+  readonly isDefault: boolean;
+  readonly updatedAt: Date | null;
+  readonly updatedByName: string | null;
+}
+
+/** Value, default, last editor and time of `key` (for the HQ settings UI, Prompt 7.4). */
+export async function getSettingDetails<K extends SettingKey>(
+  db: Executor | undefined,
+  key: K,
+): Promise<SettingDetails<K>> {
+  assertKnown(key);
+  const rows = await (db ?? getDb())
+    .select({
+      value: schema.systemSetting.value,
+      updatedAt: schema.systemSetting.updatedAt,
+      updatedByName: schema.user.name,
+    })
+    .from(schema.systemSetting)
+    .leftJoin(schema.user, eq(schema.user.id, schema.systemSetting.updatedBy))
+    .where(eq(schema.systemSetting.key, key))
+    .limit(1);
+  const row = rows[0];
+  const defaultValue = structuredClone(SETTINGS[key].default) as SettingValue<K>;
+  return {
+    key,
+    value: row ? parse(key, row.value) : defaultValue,
+    defaultValue,
+    isDefault: !row,
+    updatedAt: row?.updatedAt ?? null,
+    updatedByName: row?.updatedByName ?? null,
+  };
 }

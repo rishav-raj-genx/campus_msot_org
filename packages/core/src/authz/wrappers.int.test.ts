@@ -85,9 +85,9 @@ describe("DAL + action() + audit integration", () => {
       };
 
       const caScope = await scopeFor(caG, "students", "read", { db: tx });
-      const list = await listStudents(caScope, {}, tx);
-      expect(list.map((s) => s.id)).toEqual([stuG.id]);
-      expect(list[0]).toHaveProperty("phone", "+919876543210");
+      const list = await listStudents(caScope, undefined, tx);
+      expect(list.rows.map((s) => s.id)).toEqual([stuG.id]);
+      expect(list.rows[0]).toHaveProperty("phone", "+919876543210");
 
       await expect(getStudentById(caScope, stuJ.id, tx)).rejects.toBeInstanceOf(NotFoundError);
 

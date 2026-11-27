@@ -225,10 +225,13 @@ function SidebarShell({
     <div className="flex min-h-dvh flex-col">
       <SkipLink />
       <header className="sticky top-0 z-30 border-b border-border-subtle bg-nav-bg backdrop-blur">
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             {items.length > 0 ? (
+              // Keyed by pathname: following a link remounts the drawer closed, so the new page is
+              // not left hidden behind it on narrow screens.
               <Drawer
+                key={pathname}
                 side="left"
                 title={navLabel}
                 hideTitle
@@ -243,7 +246,8 @@ function SidebarShell({
             ) : null}
             <Brand suffix={zoneLabel} />
           </div>
-          <div className="flex min-w-0 items-center gap-2">{topBarSlot}</div>
+          {/* Wraps under the brand on narrow screens instead of widening the page. */}
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">{topBarSlot}</div>
         </div>
       </header>
       <div className="flex flex-1">

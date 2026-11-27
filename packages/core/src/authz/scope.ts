@@ -68,7 +68,6 @@ const SUPER_ADMIN_ONLY_WRITE_MODULES: ReadonlySet<Module> = new Set([
   "admin_team",
   "tenancy",
   "settings",
-  "imports",
 ]);
 const SUPER_ADMIN_ONLY_READ_MODULES: ReadonlySet<Module> = new Set(["settings"]);
 

@@ -50,6 +50,27 @@
       "when": 1795753079498,
       "tag": "0006_session_reauth_at",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795770506406,
+      "tag": "0007_allowed_email_domain_wildcard",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795776912743,
+      "tag": "0008_import_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795776922597,
+      "tag": "0009_import_job_triggers",
+      "breakpoints": true
     }
   ]
 }

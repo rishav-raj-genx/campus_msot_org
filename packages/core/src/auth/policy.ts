@@ -44,6 +44,12 @@ export const ACTIVATION_POLICY = {
   genericRequestMessage: "If you're eligible, we've emailed a link",
 } as const;
 
+export const STAFF_INVITE_POLICY = {
+  /** Prompt 7.3: single-use staff invitation link valid for 7 days. */
+  expiresInMs: 7 * 24 * 60 * 60_000,
+  expiresInDays: 7,
+} as const;
+
 export const FRESH_AUTH_DEFAULT_MIN = 15;
 
 export const AUTH_RATE_LIMITS = {

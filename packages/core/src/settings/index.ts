@@ -9,5 +9,11 @@ export {
   type Settings,
   type SettingValue,
 } from "./registry";
-export { getSetting, SettingValidationError, setSetting } from "./store";
+export {
+  getSetting,
+  getSettingDetails,
+  SettingValidationError,
+  setSetting,
+  type SettingDetails,
+} from "./store";
 export { bootstrapSettings } from "./bootstrap";

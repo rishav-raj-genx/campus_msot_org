@@ -13,6 +13,9 @@ const ROUTES = [
   "/mfa/setup",
   "/mfa/verify",
   "/reauth",
+  "/staff/accept",
+  "/activate",
+  "/activate/verify",
   "/dev/components",
   "/dev/shells",
   "/dev/shells/public",
@@ -22,10 +25,36 @@ const ROUTES = [
   "/this-route-does-not-exist",
 ];
 
+/**
+ * Private-zone routes. The proxy redirects requests without a session cookie before the page is
+ * compiled, so these are requested with a placeholder cookie: the proxy only checks that a cookie is
+ * present, the page compiles, and the server guard then redirects (the placeholder is no session).
+ */
+const PRIVATE_ROUTES = [
+  "/app",
+  "/app/me/settings",
+  "/admin",
+  "/admin/students",
+  "/admin/students/new",
+  "/hq",
+  "/hq/campuses",
+  "/hq/campuses/ghaziabad",
+  "/hq/admins",
+  "/hq/students",
+  "/hq/students/new",
+];
+
 export default async function globalSetup(): Promise<void> {
   for (const route of ROUTES) {
     await fetch(`${DEV_URL}${route}`, { signal: AbortSignal.timeout(120_000) }).catch(
       () => undefined,
     );
+  }
+  for (const route of PRIVATE_ROUTES) {
+    await fetch(`${DEV_URL}${route}`, {
+      headers: { cookie: "msot.session_token=e2e-warmup-placeholder" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(120_000),
+    }).catch(() => undefined);
   }
 }

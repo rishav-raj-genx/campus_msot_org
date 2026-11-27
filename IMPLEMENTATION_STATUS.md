@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                                                                                           |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overall status** | **Phase 6 PASS.** Phases 1–6 complete (Phases 4–5 re-audited 2026-11-27): roster activation, session management and member home in place. |
-| **Last updated**   | 2026-11-27 (Phase 6 final audit, Prompt 6.5)                                                                                              |
-| **How to proceed** | Open a **new Claude Code chat** and paste the **Phase 7 Kickoff prompt (7.1)** from `prompts.md`. Read `PHASE_HANDOFF.md` first.          |
+|                    |                                                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overall status** | **Phase 8 PASS.** Phases 1–8 complete: student roster lists (`/admin/students`, `/hq/students`), student CRUD/lifecycle/HQ transfer + 2-tab detail pages, and streaming CSV export framework (`/api/v1/exports/[list].csv`) in place. |
+| **Last updated**   | 2026-11-27 (Phase 8 final audit, Prompt 8.5)                                                                                                                                                                                          |
+| **How to proceed** | Open a **new chat** and paste the **Phase 9 Kickoff prompt (9.1)** from `prompts.md`. Read `PHASE_HANDOFF.md` first.                                                                                                                  |
 
 ## Phase list
 
@@ -16,8 +16,8 @@
 | 4   | Authentication core                                        | **PASS**    | L    |
 | 5   | Authorization core and route boundaries                    | **PASS**    | L    |
 | 6   | Student activation and session management                  | **PASS**    | M    |
-| 7   | HQ structure and admin management                          | NOT STARTED | M    |
-| 8   | Student records management and CSV export framework        | NOT STARTED | M    |
+| 7   | HQ structure and admin management                          | **PASS**    | M    |
+| 8   | Student records management and CSV export framework        | **PASS**    | M    |
 | 9   | Student CSV import                                         | NOT STARTED | M    |
 | 10  | Onboarding gate and profile editing                        | NOT STARTED | M    |
 | 11  | Integration framework, worker and Codeforces               | NOT STARTED | M    |
@@ -43,6 +43,122 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 8: Student records management and CSV export framework (PASS, 2026-11-27)
+
+**Prompts completed (evidence).**
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                                                                                                                |
+| ------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8.1    | READY  | Verified Phase 7 PASS baseline (`DB-CHECKS`, `CHECKS`, `AUTHZ`, `drizzle-kit check`, `E2E`) and confirmed DEMO campuses & campus-admin fixtures.                                                                                                                                                                        |
+| 8.2    | Done   | `STUDENT_LIST_DEFINITION`, SQL-scoped `listStudents(scope, listQuery)` + `prof01CompletionPercentSql()`, `/admin/students`, `/hq/students` on `DataTable`/`FilterBar`/`FilterDrawer`, `students.int.test.ts`, `authz-matrix.int.test.ts`, `e2e/students-list.spec.ts`.                                                  |
+| 8.3    | Done   | `student-management.ts`, 6 audited `webAction`s (`student.{create,update,deactivate,reactivate,resend_activation,transfer}`), `/admin/students/{new,[id]}`, `/hq/students/{new,[id]}` with 2 tabs (`Profile & Roster`, `Activity`), `student-management.int.test.ts`, `student-probes.ts`, `e2e/students-crud.spec.ts`. |
+| 8.4    | Done   | `@campus-msot/core/exports` (`csv-stringify` UTF-8 BOM + IST ISO-8601 + formula escaping + `50_000` row cap), `GET /api/v1/exports/[list].csv` via `routeHandler()`, `export.csv` audit, `DataTable` `exportSlot`, `exports.int.test.ts` (AC-EXP-01…03), `e2e/students-export.spec.ts`.                                 |
+| 8.5    | PASS   | Audit A1–A13 below: `CHECKS`, `DB-CHECKS`, `AUTHZ`, `E2E`, `drizzle-kit check`, A7/A9/A10 scans all clean.                                                                                                                                                                                                              |
+
+**Acceptance criteria.**
+
+| ID      | Met | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P8-AC-1 | Yes | `listStudents()` + `STUDENT_LIST_DEFINITION` + `/admin/students` & `/hq/students` (`students.int.test.ts`, `e2e/students-list.spec.ts`): roll number, name, batch, year, section, PROF-01 `profileCompletion %`, activation status; batch/year/section/track/status/completion filters; server SQL sorting & pagination.                                                                                                                                                                                                                                   |
+| P8-AC-2 | Yes | `student-management.ts` + `student-actions.ts` (`student-management.int.test.ts`, `e2e/students-crud.spec.ts`): add (`invited` + active enrolment, normalized rollNo & email, campus rollPattern & allowed student email domain), edit, deactivate/reactivate (reason required, session & user disable, HQ grant revocation), resend activation (rate-limited Phase 6 token reuse), HQ-only `student.transfer` (ends active enrolment first, single active enrolment invariant, revokes old grant with confirmation, all actions audited).                 |
+| P8-AC-3 | Yes | `StudentDetailTabs` + `StudentDetailViewShell` (`/admin/students/[id]`, `/hq/students/[id]`): renders strictly `Profile & Roster` and `Activity` tabs; no later-phase tabs exist.                                                                                                                                                                                                                                                                                                                                                                          |
+| P8-AC-4 | Yes | `@campus-msot/core/exports` + `/api/v1/exports/[list].csv` (`exports.int.test.ts`, `authz-matrix.int.test.ts`, `e2e/students-export.spec.ts`): registered `students` reusing `STUDENT_LIST_DEFINITION` & `listStudentsUnpaginated`, audience-filtered columns (`presG` omits `phone`/`deactivatedAt`/`deactivationReason`), UTF-8 BOM, IST offsets, AC-EXP-01 (237 unpaginated rows), AC-EXP-02, AC-EXP-03 (`=`, `+`, `-`, `@`, `\t`, `\r` escaped with `'`), and `export.csv` audit with `{ list_key, filters, row_count, columns, contains_sensitive }`. |
+| P8-AC-5 | Yes | `students.int.test.ts`, `student-management.int.test.ts`, `authz-matrix.int.test.ts`, `e2e/students-*.spec.ts`: cross-campus list `?campusId=` tamper -> 403 (`authz.denied`), cross-campus detail/mutations -> 404, cross-campus export -> 403, students denied exports (`403`), anon denied (`401`), DS-4 deactivated exclusion & status filter reveal.                                                                                                                                                                                                  |
+| P8-AC-6 | Yes | `CHECKS`, `DB-CHECKS`, `E2E` (`96 passed`, `2 skipped`), and `AUTHZ` (`10/10`) all pass.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+**Deliverables.**
+
+- Core (`packages/core`): `list/{define,students,index}.ts` (promoted from web), `dal/students.ts` (`listStudents`, `listStudentsUnpaginated`, `getStudentFilterOptions`), `dal/student-management.ts`, `auth/activation.ts` (`issueAndSendStudentActivation`, `resendStudentActivationForAdmin`), `authz/route-handler.ts` (`RoutePolicyEvalContext` with `request`), `authz/route-manifest.ts` (7 new routes/APIs), `authz/index.ts` (`computeProfileCompletionPercent`), `exports/{csv,define,students,index}.ts` (`@campus-msot/core/exports`).
+- Web (`apps/web`): `lib/use-url-list-query.ts`, `lib/students-list.ts`, `lib/student-actions.ts`, `lib/api-exports.ts`, `components/students/{student-list-view,student-create-form,student-detail-forms,student-detail-tabs,student-detail-view}.tsx`, `components/ui/icons.tsx` (`DownloadIcon`), `app/admin/students/{page,new/page,[id]/page}.tsx`, `app/hq/students/{page,new/page,[id]/page}.tsx`, `app/api/v1/exports/[list]/route.ts`, `ADMIN_NAV` & `HQ_NAV` "Students" links live.
+- Tests: `packages/core/src/dal/{students,student-management}.int.test.ts`, `packages/core/src/exports/exports.int.test.ts`, `apps/web/test/authz/{authz.matrix,student-probes,authz-matrix.int.test}.ts`, `e2e/{students-list,students-crud,students-export}.spec.ts`.
+
+**Commands and results (final audit run, 2026-11-27).**
+
+| Command                                                                                        | Result                                                                                                                     |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `DB-CHECKS` (`db:reset:local && db:migrate && db:seed:dev && test`)                            | exit `0`; 300 seeded students across 3 campuses                                                                            |
+| `CHECKS` (`format:check && lint && typecheck && test && build`)                                | exit `0`; Prettier, ESLint, TypeScript, `63` Vitest files / `754` tests, build ok                                          |
+| `pnpm test:authz`                                                                              | exit `0`; `1` file / `10` tests (all Phase 8 actions & CSV export route probed for real across 9 fixtures)                 |
+| `pnpm e2e`                                                                                     | exit `0`; `96` passed, `2` skipped (desktop-only gallery tests in `mobile-390`)                                            |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                                               | exit `0` ("Everything's fine")                                                                                             |
+| A7 / A9 / A10 scans (TODOs, placeholder tabs, empty states, CSV escaping, imports/PDF/secrets) | clean; 0 TODOs/placeholders, empty states present, no imports/PDF/later-phase tabs, `.test`/`.example` synthetic data only |
+
+**Tests.** Passed `754` Vitest (incl. `10` AUTHZ) and `96` Playwright; `2` skipped by design. Failed: none. Not run: CI on GitHub (not pushed, G13).
+
+**Known defects.** None open.
+
+**Decisions and deviations.**
+
+- Added `RoutePolicyEvalContext` (`request: Request`) on `routeHandler()` so `GET /api/v1/exports/[list].csv` validates dynamic `[list]` pathnames and multi-value filter search params (such as `?status=active&status=invited`) inside policy before `scopeFor` and auditing.
+- Student detail pages call Next.js `notFound()` inside `/admin` and `/hq` Suspense boundaries (`loading.tsx`), rendering the `404` `Page not found` UI cleanly for out-of-scope or missing student IDs without exposing foreign-campus data.
+
+**Dependencies added (G10).** `csv-stringify` in `@campus-msot/core`.
+
+**Owner inputs needed before production.** **OQ-01** (production student and staff email domains) and **OQ-02b** / **OQ-11** carried from earlier phases.
+
+**Setup / migration actions.** None (no new DB migrations in Phase 8; run `pnpm install` for `csv-stringify`).
+
+**Next phase.** Phase 9, Student CSV import. Prerequisites: Phase 8 PASS (met).
+
+### Phase 7: HQ structure and admin management (PASS, 2026-11-27)
+
+**Prompts completed (evidence).**
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                 |
+| ------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 7.1    | READY  | Kickoff verified Phase 6 baseline and Phase 7 plan sections.                                                                                                                                                             |
+| 7.2    | Done   | `/hq/campuses` & `/hq/campuses/[slug]`, `HqShell` DB campus selector (`DS-5`), 15 `tenancy` `webAction`s (`campus.*`, `session.*`, `batch.*`, `section.*`), `hq-structure.int.test.ts` (8/8), `e2e/hq-campuses.spec.ts`. |
+| 7.3    | Done   | `/hq/admins`, `/staff/accept`, `role.*` & `auth.staff_invite_accept` actions, `hq-admins.int.test.ts` (8/8), `e2e/hq-admins.spec.ts`, `authz-matrix.int.test.ts` (`AC-ROLE-02`, `AC-ROLE-04`, `AC-ROLE-08`).             |
+| 7.4    | Done   | `/hq/settings`, migration `0007`, `hq-settings.ts`, `rate-limit-settings.ts`, `hq-settings.int.test.ts`, `e2e/hq-settings.spec.ts`, `authz.test.ts` (`scopeFor` DS-3), `authz-matrix.int.test.ts`.                       |
+| 7.5    | PASS   | Audit A1–A13 below: `CHECKS`, `DB-CHECKS`, `AUTHZ`, `E2E`, `drizzle-kit check`, A7/A9/A10 scans all clean.                                                                                                               |
+
+**Acceptance criteria.**
+
+| ID      | Met | Evidence                                                                                                                                                                                                                                                                                                                                          |
+| ------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P7-AC-1 | Yes | `hq-structure.int.test.ts` (8/8) + `e2e/hq-campuses.spec.ts`: campus CRUD, deactivate, archive precondition block, slug immutability, session current proposal/confirm, batch/section CRUD, all audited (`AC-ROLE-03`).                                                                                                                           |
+| P7-AC-2 | Yes | `hq-admins.int.test.ts` (8/8) + `e2e/hq-admins.spec.ts`: same-campus student assign (President/VP/Other), staff invite (staff domain or audited exception), Mailpit 7-day hashed token, `/staff/accept`, optional TOTP, 15m re-auth.                                                                                                              |
+| P7-AC-3 | Yes | `hq-admins.int.test.ts` + `authz-matrix.int.test.ts` + `e2e/hq-admins.spec.ts`: 1 active campus-admin grant per user (`23505` + rule error), cross-campus student rejected, revoke keeps student (`AC-ROLE-04`), staff disabled + sessions revoked, self-changes blocked (`AC-ROLE-08`), `AC-ROLE-02` scope verified.                             |
+| P7-AC-4 | Yes | `hq-settings.int.test.ts` + `e2e/hq-settings.spec.ts` + `authz-matrix.int.test.ts`: student/staff domains (bare or explicit `*.`), `directory.crossCampus`, `leaderboard.studentScope` reflected in `scopeFor`, staleness, rate limits, `security.requireMfaForCampusAdmins`, Zod validation, 15m re-auth, `settings.update` before/after audits. |
+| P7-AC-5 | Yes | `apps/web/src/app/hq/layout.tsx` + `HqCampusSelector` + `e2e/hq-campuses.spec.ts`: options come from DB (excluding archived) and filter lists without narrowing `Scope`.                                                                                                                                                                          |
+| P7-AC-6 | Yes | `apps/web/test/authz/authz.matrix.ts` + `hq-probes.ts` + `authz-matrix.int.test.ts` (7/7): all 26 new actions executed for real across all 9 actors; CAs and students denied (`403`); `CHECKS`, `DB-CHECKS`, `E2E`, `AUTHZ` pass.                                                                                                                 |
+
+**Deliverables.**
+
+- Database (`packages/db`): migration `0007_allowed_email_domain_wildcard.sql` (expand-only check constraint update on `allowed_email_domain` allowing explicit leading `*.`); `schema.int.test.ts` constraint tests.
+- Core (`packages/core`): `dal/hq-structure.ts`, `dal/hq-admins.ts`, `dal/hq-settings.ts`, `auth/staff-invite.ts` (`STAFF_INVITE_POLICY`, 7-day hashed `staff_invite` tokens, `acceptStaffInvite`, `isAllowedStaffEmailDomain`), `auth/rate-limit-settings.ts` (`loadAuthRateLimits`), `settings/store.ts` (`getSettingDetails`), `authz/viewer.ts` (`security.requireMfaForCampusAdmins` enforcement), `mail/templates.ts` (`staff_invite`, `staff_grant_notice`).
+- Web (`apps/web`): `/hq/campuses`, `/hq/campuses/[slug]`, `/hq/admins`, `/hq/settings`, `/hq/loading.tsx`, `/staff/accept`, `HqCampusSelector`, `lib/hq-{campus,admin,settings}-actions.ts`, `lib/staff-invite-actions.ts`, `lib/hq-{policy,form,campus-filter}.ts`, `lib/form-schemas.ts`, `nav-config.ts` (`/hq/campuses`, `/hq/admins`, `/hq/settings` live).
+- Tests: `hq-structure.int.test.ts`, `hq-admins.int.test.ts`, `hq-settings.int.test.ts`, `authz/hq-probes.ts`, `authz-matrix.int.test.ts`, `e2e/hq-campuses.spec.ts`, `e2e/hq-admins.spec.ts`, `e2e/hq-settings.spec.ts`, `e2e/support/hq.ts`.
+
+**Commands and results (final audit run, 2026-11-27).**
+
+| Command                                                              | Result                                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `DB-CHECKS` (`db:reset:local && db:migrate && db:seed:dev && test`)  | exit `0`; migrations `0000`–`0007`, seed 3 campuses / 300 students / 2 domains    |
+| `CHECKS` (`format:check && lint && typecheck && test && build`)      | exit `0`; Prettier, ESLint, TypeScript, `60` Vitest files / `740` tests, build ok |
+| `pnpm test:authz`                                                    | exit `0`; `1` file / `7` tests (all 26 Phase 7 actions probed for real)           |
+| `pnpm e2e`                                                           | exit `0`; `84` passed, `2` skipped (desktop-only gallery tests in `mobile-390`)   |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                     | exit `0` ("Everything's fine")                                                    |
+| A7 / A9 / A10 scans (TODOs, `audited` flags, deferred scope, `.env`) | clean; 0 TODOs, all 26 new actions `audited: true`, 0 deferred UIs, 0 secrets     |
+
+**Tests.** Passed `740` Vitest (incl. `7` AUTHZ) and `84` Playwright; `2` skipped by design. Failed: none. Not run: CI on GitHub (not pushed, G13).
+
+**Known defects.** None open.
+
+**Decisions and deviations.**
+
+- Fresh re-authentication (`isFreshAuth(..., 15)`) is enforced uniformly across all `settings.*` mutations as well as all `role.*` mutations.
+- Staff invite acceptance creates credentials directly via Better Auth's password hasher on a `disabled` user row and flips `status = 'active'` atomically upon single-use token acceptance.
+- `e2e/hq-settings.spec.ts` restores touched `system_setting` rows in `finally` so parallel Playwright workers observe defaults.
+
+**Dependencies added (G10).** None.
+
+**Owner inputs needed before production.** **OQ-01** (production student and staff domains for `allowed_email_domain`), **OQ-02b** (official campus display names), and **OQ-11** (title tier confirmation; defaults per `plan.md` §4.5). None blocks Phase 8.
+
+**Setup / migration actions.** Apply migration `0007_allowed_email_domain_wildcard.sql` via `pnpm db:migrate`. Rollback: delete/rewrite any `allowed_email_domain` rows beginning with `*.` and restore the `0001` check constraint without `(\*\.)?`.
+
+**Next phase.** Phase 8, Student records management and CSV export framework. Prerequisites: Phase 7 PASS (met).
 
 ### Re-audit of Phases 4 and 5 (Claude Code, 2026-11-27)
 

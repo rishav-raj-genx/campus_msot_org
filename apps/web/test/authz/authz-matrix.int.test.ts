@@ -20,6 +20,7 @@ import {
   ForbiddenError,
   NotFoundError,
   ROUTE_MANIFEST,
+  UnauthenticatedError,
   action,
   allowedKeysFor,
   can,
@@ -51,14 +52,61 @@ import {
   type AuthzMatrixRow,
   type MatrixOutcome,
 } from "./authz.matrix";
+import {
+  HQ_ACTION_PROBES,
+  HQ_ADMIN_ACTION_PROBES,
+  HQ_SETTINGS_ACTION_PROBES,
+  probeDeps,
+  type Probe,
+  type Tx,
+} from "./hq-probes";
+import { STUDENT_ACTION_PROBES } from "./student-probes";
 
 import { GET as getHealth } from "@/app/api/health/route";
 import { requestActivationAction, verifyActivationAction } from "@/lib/activation-actions";
+import { handleGetExportCsv } from "@/lib/api-exports";
 import { handleGetMe } from "@/lib/api-me";
+import {
+  assignStudentAdminAction,
+  changeAdminTitleAction,
+  inviteStaffAdminAction,
+  revokeAdminGrantAction,
+} from "@/lib/hq-admin-actions";
+import {
+  archiveCampusAction,
+  createCampusAction,
+  updateCampusAction,
+} from "@/lib/hq-campus-actions";
+import {
+  addEmailDomainAction,
+  updateAccessSettingsAction,
+  updateSecuritySettingsAction,
+} from "@/lib/hq-settings-actions";
 import { revokeAllSessionsAction, revokeOwnSessionAction } from "@/lib/settings-actions";
+import {
+  createStudentAction,
+  deactivateStudentAction,
+  reactivateStudentAction,
+  resendStudentActivationAction,
+  transferStudentAction,
+  updateStudentAction,
+} from "@/lib/student-actions";
+import {
+  loadAdminStudentDetailPage,
+  loadAdminStudentsPage,
+  loadHqStudentDetailPage,
+  loadHqStudentsPage,
+} from "@/lib/students-list";
 import "@/lib/auth-actions";
 import "@/app/api/v1/me/route";
 import { proxy } from "@/proxy";
+
+const ACTION_PROBES: Readonly<Record<string, Probe>> = {
+  ...HQ_ACTION_PROBES,
+  ...HQ_ADMIN_ACTION_PROBES,
+  ...HQ_SETTINGS_ACTION_PROBES,
+  ...STUDENT_ACTION_PROBES,
+};
 
 function findWebHandlerFiles(dir: string, suffix: string): string[] {
   if (!existsSync(dir)) return [];
@@ -114,6 +162,31 @@ function evaluateZoneAccess(viewer: Viewer, zone: "app" | "admin" | "hq"): Matri
 
   return can(viewer, "tenancy:manage").allowed ? "allow" : "deny";
 }
+
+/**
+ * Run a real Server Action probe as `viewer` in a savepoint (so a denied or failed call never
+ * poisons the shared transaction). Authorization errors → "deny"; any other error fails the test.
+ */
+async function runActionProbe(
+  tx: Tx,
+  fixtureSet: AuthzFixtureSet,
+  viewer: Viewer,
+  probe: Probe,
+  label: string,
+): Promise<MatrixOutcome> {
+  try {
+    await tx.transaction(async (sp) => {
+      await probe({ tx: sp, fixtures: fixtureSet, viewer });
+    });
+    return "allow";
+  } catch (error) {
+    if (error instanceof ForbiddenError || error instanceof UnauthenticatedError) return "deny";
+    throw new Error(`${label}: probe failed with a non-authorization error`, { cause: error });
+  }
+}
+
+/** Modules whose actions are still scored by the Phase 4 `can()` approximation below. */
+const PHASE4_APPROXIMATED_MODULES = new Set(["auth", "activation"]);
 
 function evaluatePhase4AuthActionOutcome(key: string, viewer: Viewer): MatrixOutcome {
   if (
@@ -241,6 +314,31 @@ async function assertRouteExecution(
     expect(res.status, `${row.key} (${fixtureId})`).toBe(200);
     const json = (await res.json()) as unknown;
     assertNoForbiddenKeys(json, row.forbiddenKeys?.[entry.audience], `${row.key} (${fixtureId})`);
+    return;
+  }
+
+  if (row.key === "api.exports.csv") {
+    const res = await handleGetExportCsv(req, {
+      db: tx,
+      getViewer: async (r) => getViewer({ auth: fixtureSet.auth, headers: r.headers, db: tx }),
+      withTransaction: async (fn) => fn(tx as never),
+    });
+    if (expected === "deny") {
+      const expectedStatus = fixtureId === "anon" ? 401 : 403;
+      expect(res.status, `${row.key} (${fixtureId})`).toBe(expectedStatus);
+      return;
+    }
+    expect(res.status, `${row.key} (${fixtureId})`).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    const csvText = await res.text();
+    const headerLine = csvText.replace(/^\uFEFF/, "").split("\n")[0] ?? "";
+    if (entry.audience === "campus_admin_student") {
+      expect(headerLine).not.toContain("phone");
+      expect(headerLine).not.toContain("deactivatedAt");
+      expect(headerLine).not.toContain("deactivationReason");
+    } else {
+      expect(headerLine).toContain("phone");
+    }
   }
 }
 
@@ -320,13 +418,22 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
 
       for (const registered of getRegisteredActions()) {
         if (routeMap.has(registered.key)) continue;
+        if (registered.key.startsWith("test.")) continue;
         const row = rowMap.get(registered.key);
         if (!row) throw new Error(`Missing matrix row for action "${registered.key}".`);
 
+        const probe = ACTION_PROBES[registered.key];
+        if (!probe && !PHASE4_APPROXIMATED_MODULES.has(registered.module)) {
+          // Phase 7+: every new action must be executed for real, never approximated.
+          throw new Error(`Action "${registered.key}" has no executable probe (hq-probes.ts).`);
+        }
         for (const fixtureId of AUTHZ_FIXTURE_IDS) {
           const entry = fixtureSet.fixtures[fixtureId];
-          const actual = evaluatePhase4AuthActionOutcome(registered.key, entry.viewer);
-          expect(actual, `${registered.key} (${fixtureId})`).toBe(row.outcomes[fixtureId]);
+          const label = `${registered.key} (${fixtureId})`;
+          const actual = probe
+            ? await runActionProbe(tx, fixtureSet, entry.viewer, probe, label)
+            : evaluatePhase4AuthActionOutcome(registered.key, entry.viewer);
+          expect(actual, label).toBe(row.outcomes[fixtureId]);
         }
       }
 
@@ -427,6 +534,204 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       expect(audits.length).toBe(2);
     }));
 
+  it("HQ structure actions: campus admins tampering with another campus's ids get 403, SA writes are audited", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { caG, presG, caJ, stuG1, sa } = fixtureSet.fixtures;
+      const campusJ = fixtureSet.campuses.J;
+      const edit = {
+        campusId: fixtureSet.campuses.G.id,
+        name: "Hijacked",
+        slug: fixtureSet.campuses.G.slug,
+        displayLabel: null,
+        city: null,
+        state: null,
+        description: null,
+        status: "active",
+      };
+
+      // caG/presG own campus G; they target campus J by rewriting the id. caJ owns J itself and is
+      // still denied: campus structure is HQ-only.
+      for (const actor of [caG, presG, caJ, stuG1]) {
+        const ctx = { tx, fixtures: fixtureSet, viewer: actor.viewer };
+        await expect(
+          updateCampusAction(tamper.campusId(edit, campusJ.id), probeDeps(ctx)),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+        await expect(
+          archiveCampusAction({ campusId: campusJ.id }, probeDeps(ctx)),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+      }
+      const [unchanged] = await tx
+        .select({ name: schema.campus.name, status: schema.campus.status })
+        .from(schema.campus)
+        .where(eq(schema.campus.id, campusJ.id));
+      expect(unchanged).toEqual({ name: campusJ.name, status: "active" });
+
+      // Server-only fields are rejected by the strict schema, even for the Super Admin.
+      const saCtx = { tx, fixtures: fixtureSet, viewer: sa.viewer };
+      const createInput = {
+        name: "DEMO Matrix",
+        slug: "matrix-hq-new",
+        displayLabel: null,
+        city: null,
+        state: null,
+        description: null,
+        status: "active",
+      };
+      await expect(
+        createCampusAction({ ...createInput, settings: { leak: true } }, probeDeps(saCtx)),
+      ).rejects.toThrow(/Validation failed/);
+
+      const createdOk = await createCampusAction(createInput, probeDeps(saCtx));
+      const audits = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.entityId, createdOk.id));
+      expect(audits.map((a) => a.action)).toEqual(["campus.create"]);
+      expect(audits[0]?.actorUserId).toBe(sa.userId);
+      expect(audits[0]?.campusId).toBe(createdOk.id);
+    }));
+
+  it("admin management: nobody changes their own grants, campus admins cannot assign, stale sessions must re-authenticate", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { caG, presG, stuG1, sa } = fixtureSet.fixtures;
+      if (!sa.viewer.authenticated) throw new Error("expected an authenticated Super Admin");
+      const ctxFor = (viewer: Viewer) => ({ tx, fixtures: fixtureSet, viewer });
+
+      // A campus admin (even of the student's own campus) cannot assign: admin team is HQ-only.
+      for (const actor of [caG, presG]) {
+        await expect(
+          assignStudentAdminAction(
+            {
+              campusId: fixtureSet.campuses.G.id,
+              studentId: stuG1.studentId!,
+              title: "vice_president",
+              note: null,
+            },
+            probeDeps(ctxFor(actor.viewer)),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+      }
+
+      // Self-protection (AC-ROLE-08): the Super Admin holds a campus-admin grant and cannot touch it.
+      const [ownGrant] = await tx
+        .insert(schema.roleAssignment)
+        .values({
+          userId: sa.userId!,
+          role: "campus_admin",
+          campusId: fixtureSet.campuses.G.id,
+          title: "other",
+        })
+        .returning();
+      const saCtx = ctxFor(sa.viewer);
+      await expect(
+        revokeAdminGrantAction({ grantId: ownGrant!.id, reason: "self revoke" }, probeDeps(saCtx)),
+      ).rejects.toMatchObject({ reason: "self_grant_mutation_forbidden" });
+      await expect(
+        changeAdminTitleAction(
+          { grantId: ownGrant!.id, title: "campus_manager" },
+          probeDeps(saCtx),
+        ),
+      ).rejects.toMatchObject({ reason: "self_grant_mutation_forbidden" });
+      await expect(
+        inviteStaffAdminAction(
+          {
+            campusId: fixtureSet.campuses.J.id,
+            name: "Me",
+            email: sa.viewer.email,
+            title: "campus_manager",
+            domainException: true,
+            exceptionReason: "Trying to grant myself access.",
+          },
+          probeDeps(saCtx),
+        ),
+      ).rejects.toMatchObject({ reason: "self_grant_mutation_forbidden" });
+      const [stillActive] = await tx
+        .select({ revokedAt: schema.roleAssignment.revokedAt })
+        .from(schema.roleAssignment)
+        .where(eq(schema.roleAssignment.id, ownGrant!.id));
+      expect(stillActive?.revokedAt).toBeNull();
+
+      // Role changes need sign-in or /reauth within 15 minutes (plan.md §10.1 item 3).
+      const stale: Viewer = {
+        ...sa.viewer,
+        session: {
+          ...sa.viewer.session,
+          createdAt: new Date(Date.now() - 20 * 60_000),
+          reauthAt: null,
+        },
+      };
+      const [caGGrant] = await tx
+        .select({ id: schema.roleAssignment.id })
+        .from(schema.roleAssignment)
+        .where(eq(schema.roleAssignment.userId, caG.userId!));
+      await expect(
+        changeAdminTitleAction(
+          { grantId: caGGrant!.id, title: "faculty_coordinator" },
+          probeDeps(ctxFor(stale)),
+        ),
+      ).rejects.toThrow(/Re-authentication within 15 minutes/);
+    }));
+
+  it("global settings: SA only, fresh re-auth required, and settings.update audits before and after", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { caG, presG, stuG1, sa } = fixtureSet.fixtures;
+      if (!sa.viewer.authenticated) throw new Error("expected an authenticated Super Admin");
+      const ctxFor = (viewer: Viewer) => ({ tx, fixtures: fixtureSet, viewer });
+
+      // Campus admins and students are denied on every settings mutation.
+      for (const actor of [caG, presG, stuG1]) {
+        await expect(
+          addEmailDomainAction(
+            { domain: "denied.example.test", kind: "student", campusHintId: null },
+            probeDeps(ctxFor(actor.viewer)),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+        await expect(
+          updateAccessSettingsAction(
+            { crossCampus: false, studentScope: "campus" },
+            probeDeps(ctxFor(actor.viewer)),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+      }
+
+      // Stale Super Admin sessions must re-authenticate within 15 minutes.
+      const stale: Viewer = {
+        ...sa.viewer,
+        session: {
+          ...sa.viewer.session,
+          createdAt: new Date(Date.now() - 20 * 60_000),
+          reauthAt: null,
+        },
+      };
+      await expect(
+        updateSecuritySettingsAction({ requireMfaForCampusAdmins: true }, probeDeps(ctxFor(stale))),
+      ).rejects.toThrow(/Re-authentication within 15 minutes/);
+
+      // Fresh SA change writes a settings.update audit row with before and after values.
+      await updateAccessSettingsAction(
+        { crossCampus: false, studentScope: "all" },
+        probeDeps(ctxFor(sa.viewer)),
+      );
+      const audits = await tx
+        .select({
+          action: schema.auditLog.action,
+          entityType: schema.auditLog.entityType,
+          before: schema.auditLog.before,
+          after: schema.auditLog.after,
+        })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.actorUserId, sa.userId!));
+      expect(audits).toContainEqual({
+        action: "settings.update",
+        entityType: "system_setting",
+        before: { "directory.crossCampus": true, "leaderboard.studentScope": "cohort" },
+        after: { "directory.crossCampus": false, "leaderboard.studentScope": "all" },
+      });
+    }));
+
   it("enforces DS-1 cross-campus isolation via tamper() helpers, audits authz.denied, and verifies audience forbiddenKeys", () =>
     withAuthzRollback(async (tx) => {
       const fixtureSet = await seedAuthzFixtures(tx);
@@ -444,9 +749,9 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
           requestedCampusId: fixtureSet.campuses.J.id,
         }),
       ).rejects.toBeInstanceOf(ForbiddenError);
-      const caGList = await listStudents(caGScope, {}, tx);
-      expect(caGList.every((s) => s.campusId === fixtureSet.campuses.G.id)).toBe(true);
-      expect(caGList.some((s) => s.id === stuJ1.studentId)).toBe(false);
+      const caGList = await listStudents(caGScope, undefined, tx);
+      expect(caGList.rows.every((s) => s.campusId === fixtureSet.campuses.G.id)).toBe(true);
+      expect(caGList.rows.some((s) => s.id === stuJ1.studentId)).toBe(false);
 
       const caJScope = await scopeFor(caJ.viewer, "students", "read", { db: tx });
       await expect(getStudentById(caJScope, stuG1.studentId!, tx)).rejects.toBeInstanceOf(
@@ -454,19 +759,32 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       );
 
       // 2. President dual-role (CR-09 / AC-ROLE-02): keeps own student profile + G campus admin,
-      //    blocked from campus J and sees campus_admin_student fields (no default phone).
+      //    blocked from campus J (scope part) and sees campus_admin_student fields (no default phone).
       const presScope = await scopeFor(presG.viewer, "students", "read", { db: tx });
-      const presList = await listStudents(presScope, {}, tx);
-      expect(presList.some((s) => s.id === stuG1.studentId)).toBe(true);
-      expect(presList.some((s) => s.id === stuJ1.studentId)).toBe(false);
-      assertNoForbiddenKeys(presList, ["phone", "userId", "deactivationReason"], "presG students");
+      expect(presScope.campusIds).toEqual([fixtureSet.campuses.G.id]);
+      await expect(
+        scopeFor(presG.viewer, "students", "read", {
+          db: tx,
+          requestedCampusId: fixtureSet.campuses.J.id,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      const presOwnProfileScope = await scopeFor(presG.viewer, "profile", "read", { db: tx });
+      expect(presOwnProfileScope.ownStudentId).toBe(presG.studentId);
+      const presList = await listStudents(presScope, undefined, tx);
+      expect(presList.rows.some((s) => s.id === stuG1.studentId)).toBe(true);
+      expect(presList.rows.some((s) => s.id === stuJ1.studentId)).toBe(false);
+      assertNoForbiddenKeys(
+        presList.rows,
+        ["phone", "userId", "deactivationReason"],
+        "presG students",
+      );
 
       // 3. Super Admin sees all campuses via DAL and can filter without narrowing grant scope (DS-5)
       const saScope = await scopeFor(sa.viewer, "students", "read", { db: tx });
       expect(saScope.campusIds).toBe("all");
-      const saList = await listStudents(saScope, {}, tx);
-      expect(saList.some((s) => s.id === stuG1.studentId)).toBe(true);
-      expect(saList.some((s) => s.id === stuJ1.studentId)).toBe(true);
+      const saList = await listStudents(saScope, undefined, tx);
+      expect(saList.rows.some((s) => s.id === stuG1.studentId)).toBe(true);
+      expect(saList.rows.some((s) => s.id === stuJ1.studentId)).toBe(true);
 
       // 4. tamper() rewrites path, query, body, FormData, and Request without mutating inputs
       const originalBody = { campusId: fixtureSet.campuses.G.id, studentId: stuG1.studentId! };
@@ -625,5 +943,342 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
           );
         }
       }
+    }));
+
+  it("student lists (/admin/students, /hq/students): audience projection, ?campusId= tamper, and DS-1 audit", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { anon, stuG1, stuJ1, caG, presG, caJ, sa } = fixtureSet.fixtures;
+      const adminRow = AUTHZ_MATRIX.find((r) => r.key === "route.admin.students")!;
+      const hqRow = AUTHZ_MATRIX.find((r) => r.key === "route.hq.students")!;
+
+      for (const id of AUTHZ_FIXTURE_IDS) {
+        const entry = fixtureSet.fixtures[id];
+        const adminRes = await loadAdminStudentsPage(entry.viewer, {}, { db: tx });
+        expect(adminRes.allowed, `admin list (${id})`).toBe(adminRow.outcomes[id] === "allow");
+        if (adminRes.allowed) {
+          assertNoForbiddenKeys(
+            adminRes.result.rows,
+            adminRow.forbiddenKeys?.[entry.audience],
+            `route.admin.students (${id})`,
+          );
+        }
+
+        const hqRes = await loadHqStudentsPage(entry.viewer, {}, { db: tx });
+        expect(hqRes.allowed, `hq list (${id})`).toBe(hqRow.outcomes[id] === "allow");
+        if (hqRes.allowed) {
+          assertNoForbiddenKeys(
+            hqRes.result.rows,
+            hqRow.forbiddenKeys?.[entry.audience],
+            `route.hq.students (${id})`,
+          );
+        }
+      }
+
+      // Campus scoping check: caG sees G only; caJ sees J only; sa sees both.
+      const caGPage = await loadAdminStudentsPage(caG.viewer, {}, { db: tx });
+      if (!caGPage.allowed) throw new Error("expected caG allowed");
+      expect(caGPage.result.rows.every((s) => s.campusId === fixtureSet.campuses.G.id)).toBe(true);
+      expect(caGPage.result.rows.some((s) => s.id === stuJ1.studentId)).toBe(false);
+
+      const caJPage = await loadAdminStudentsPage(caJ.viewer, {}, { db: tx });
+      if (!caJPage.allowed) throw new Error("expected caJ allowed");
+      expect(caJPage.result.rows.every((s) => s.campusId === fixtureSet.campuses.J.id)).toBe(true);
+      expect(caJPage.result.rows.some((s) => s.id === stuG1.studentId)).toBe(false);
+
+      const hqAll = await loadHqStudentsPage(sa.viewer, {}, { db: tx });
+      if (!hqAll.allowed) throw new Error("expected sa allowed");
+      expect(hqAll.result.rows.some((s) => s.id === stuG1.studentId)).toBe(true);
+      expect(hqAll.result.rows.some((s) => s.id === stuJ1.studentId)).toBe(true);
+
+      const hqFiltered = await loadHqStudentsPage(
+        sa.viewer,
+        {},
+        { db: tx, hqCampusCookieId: fixtureSet.campuses.J.id },
+      );
+      if (!hqFiltered.allowed) throw new Error("expected sa filtered allowed");
+      expect(hqFiltered.result.rows.every((s) => s.campusId === fixtureSet.campuses.J.id)).toBe(
+        true,
+      );
+
+      // Tamper test for ?campusId=: caG and presG tampering with campus J -> denied + authz.denied
+      for (const actor of [caG, presG]) {
+        const tamperedUrl = tamper.query("/admin/students", { campusId: fixtureSet.campuses.J.id });
+        const tamperedParams = new URL(tamperedUrl, "http://localhost").searchParams;
+        const tampered = await loadAdminStudentsPage(actor.viewer, tamperedParams, {
+          db: tx,
+          requestId: `tamper-${actor.id}`,
+        });
+        expect(tampered.allowed).toBe(false);
+      }
+
+      const deniedAudits = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, "authz.denied"));
+      expect(
+        deniedAudits.some(
+          (a) =>
+            a.actorUserId === caG.userId &&
+            (a.meta as { requestedCampusId?: string } | null)?.requestedCampusId ===
+              fixtureSet.campuses.J.id,
+        ),
+      ).toBe(true);
+      expect(
+        deniedAudits.some(
+          (a) =>
+            a.actorUserId === presG.userId &&
+            (a.meta as { requestedCampusId?: string } | null)?.requestedCampusId ===
+              fixtureSet.campuses.J.id,
+        ),
+      ).toBe(true);
+
+      void anon;
+    }));
+
+  it("student detail & actions (8.3): cross-campus target → 404, cross-campus create/transfer → 403 + authz.denied, forbiddenKeys enforced", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { stuG1, stuJ1, caG, presG, caJ, sa } = fixtureSet.fixtures;
+      const adminDetailRow = AUTHZ_MATRIX.find((r) => r.key === "route.admin.student_detail")!;
+      const hqDetailRow = AUTHZ_MATRIX.find((r) => r.key === "route.hq.student_detail")!;
+
+      for (const id of AUTHZ_FIXTURE_IDS) {
+        const entry = fixtureSet.fixtures[id];
+        const targetId = id === "caJ" || id === "stuJ1" ? stuJ1.studentId! : stuG1.studentId!;
+        const adminPage = await loadAdminStudentDetailPage(entry.viewer, targetId, { db: tx });
+        expect(adminPage.status === "ok", `admin detail (${id})`).toBe(
+          adminDetailRow.outcomes[id] === "allow",
+        );
+        if (adminPage.status === "ok") {
+          assertNoForbiddenKeys(
+            adminPage.detail,
+            adminDetailRow.forbiddenKeys?.[entry.audience],
+            `route.admin.student_detail (${id})`,
+          );
+          assertNoForbiddenKeys(
+            adminPage.activity,
+            adminDetailRow.forbiddenKeys?.[entry.audience],
+            `route.admin.student_detail activity (${id})`,
+          );
+        }
+
+        const hqPage = await loadHqStudentDetailPage(entry.viewer, stuG1.studentId!, { db: tx });
+        expect(hqPage.status === "ok", `hq detail (${id})`).toBe(
+          hqDetailRow.outcomes[id] === "allow",
+        );
+        if (hqPage.status === "ok") {
+          assertNoForbiddenKeys(
+            hqPage.detail,
+            hqDetailRow.forbiddenKeys?.[entry.audience],
+            `route.hq.student_detail (${id})`,
+          );
+        }
+      }
+
+      // Cross-campus detail page → 404 (not_found)
+      for (const actor of [caG, presG]) {
+        const otherCampusDetail = await loadAdminStudentDetailPage(actor.viewer, stuJ1.studentId!, {
+          db: tx,
+        });
+        expect(otherCampusDetail.status).toBe("not_found");
+      }
+      const caJOther = await loadAdminStudentDetailPage(caJ.viewer, stuG1.studentId!, { db: tx });
+      expect(caJOther.status).toBe("not_found");
+
+      const ctxFor = (viewer: Viewer) => probeDeps({ tx, fixtures: fixtureSet, viewer });
+      await tx
+        .insert(schema.allowedEmailDomain)
+        .values({ domain: "msot.example.edu", kind: "student", active: true })
+        .onConflictDoNothing();
+
+      // Cross-campus write actions on stuJ1 as caG / presG → NotFoundError (404)
+      for (const actor of [caG, presG]) {
+        await expect(
+          updateStudentAction(
+            {
+              studentId: stuJ1.studentId!,
+              rollNo: "TAMPER-1",
+              fullName: "Tamper",
+              officialEmail: "tamper1@msot.example.edu",
+              batchId: fixtureSet.batches.J1.id,
+              sectionId: fixtureSet.sections.J1A.id,
+            },
+            ctxFor(actor.viewer),
+          ),
+        ).rejects.toBeInstanceOf(NotFoundError);
+
+        await expect(
+          deactivateStudentAction(
+            { studentId: stuJ1.studentId!, reason: "Tamper cross-campus" },
+            ctxFor(actor.viewer),
+          ),
+        ).rejects.toBeInstanceOf(NotFoundError);
+
+        await expect(
+          reactivateStudentAction(
+            { studentId: stuJ1.studentId!, reason: "Tamper cross-campus" },
+            ctxFor(actor.viewer),
+          ),
+        ).rejects.toBeInstanceOf(NotFoundError);
+
+        await expect(
+          resendStudentActivationAction({ studentId: stuJ1.studentId! }, ctxFor(actor.viewer)),
+        ).rejects.toBeInstanceOf(NotFoundError);
+
+        // Cross-campus campusId on create → ForbiddenError (403)
+        await expect(
+          createStudentAction(
+            {
+              campusId: fixtureSet.campuses.J.id,
+              rollNo: "TAMPER-NEW",
+              fullName: "Tamper New",
+              officialEmail: "tampernew@msot.example.edu",
+              batchId: fixtureSet.batches.J1.id,
+              sectionId: fixtureSet.sections.J1A.id,
+            },
+            ctxFor(actor.viewer),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+
+        // HQ-only transfer → ForbiddenError (403)
+        await expect(
+          transferStudentAction(
+            {
+              studentId: stuG1.studentId!,
+              targetCampusId: fixtureSet.campuses.J.id,
+              targetBatchId: fixtureSet.batches.J1.id,
+              reason: "Tamper transfer",
+            },
+            ctxFor(actor.viewer),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
+      }
+
+      // Self-deactivation as presG → ForbiddenError (403)
+      await expect(
+        deactivateStudentAction(
+          { studentId: presG.studentId!, reason: "Self tamper" },
+          ctxFor(presG.viewer),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+
+      // Clean unused sa variable reference
+      expect(sa.viewer.authenticated).toBe(true);
+    }));
+
+  it("streaming CSV export endpoint (8.4): audits export.csv, rejects cross-campus tamper & unknown lists/filters, denies students", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { stuG1, stuJ1, caG, presG, sa } = fixtureSet.fixtures;
+      if (
+        !stuG1.viewer.authenticated ||
+        !stuG1.viewer.student ||
+        !stuJ1.viewer.authenticated ||
+        !stuJ1.viewer.student
+      ) {
+        throw new Error("Expected student fixtures");
+      }
+      const stuG1Roll = stuG1.viewer.student.rollNo;
+      const stuJ1Roll = stuJ1.viewer.student.rollNo;
+
+      const depsFor = (viewer: Viewer) => ({
+        db: tx,
+        getViewer: () => Promise.resolve(viewer),
+        withTransaction: <T>(fn: (t: never) => Promise<T>) => fn(tx as never),
+      });
+
+      // Campus Admin exports students with multi-value status filter & paging params ignored
+      const caRes = await handleGetExportCsv(
+        new Request(
+          `${fixtureSet.baseURL}/api/v1/exports/students.csv?page=99&pageSize=25&status=active&status=invited`,
+          { headers: { "x-request-id": "exp-ca-1" } },
+        ),
+        depsFor(caG.viewer),
+      );
+      expect(caRes.status).toBe(200);
+      const caBytes = new Uint8Array(await caRes.arrayBuffer());
+      expect(caBytes[0]).toBe(0xef);
+      expect(caBytes[1]).toBe(0xbb);
+      expect(caBytes[2]).toBe(0xbf);
+      const caBody = new TextDecoder().decode(caBytes.subarray(3));
+      expect(caBody).toContain(stuG1Roll);
+      expect(caBody).not.toContain(stuJ1Roll);
+
+      // Audit row verified for export.csv
+      const exportAudits = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, "export.csv"));
+      const caAudit = exportAudits.find((a) => a.requestId === "exp-ca-1");
+      expect(caAudit).toBeDefined();
+      expect(caAudit?.entityType).toBe("export");
+      expect(caAudit?.campusId).toBe(fixtureSet.campuses.G.id);
+      expect(caAudit?.meta).toMatchObject({
+        list_key: "students",
+        filters: { status: ["active", "invited"] },
+        contains_sensitive: true,
+      });
+      const metaObj = caAudit?.meta as { row_count: number; columns: string[] };
+      expect(metaObj.row_count).toBeGreaterThanOrEqual(2);
+      expect(metaObj.columns).toContain("phone");
+
+      // President (campus_admin_student) export drops staff-only contact/deactivation columns
+      const presRes = await handleGetExportCsv(
+        new Request(`${fixtureSet.baseURL}/api/v1/exports/students.csv`, {
+          headers: { "x-request-id": "exp-pres-1" },
+        }),
+        depsFor(presG.viewer),
+      );
+      expect(presRes.status).toBe(200);
+      await presRes.text();
+      const presAudit = (
+        await tx.select().from(schema.auditLog).where(eq(schema.auditLog.action, "export.csv"))
+      ).find((a) => a.requestId === "exp-pres-1");
+      expect((presAudit?.meta as { columns: string[] }).columns).not.toContain("phone");
+
+      // Campus Admin tampering ?campusId=<J> → 403 + authz.denied
+      const tamperRes = await handleGetExportCsv(
+        new Request(
+          `${fixtureSet.baseURL}/api/v1/exports/students.csv?campusId=${fixtureSet.campuses.J.id}`,
+          { headers: { "x-request-id": "exp-tamper-1" } },
+        ),
+        depsFor(caG.viewer),
+      );
+      expect(tamperRes.status).toBe(403);
+
+      // Student denied → 403 + authz.denied
+      const stuRes = await handleGetExportCsv(
+        new Request(`${fixtureSet.baseURL}/api/v1/exports/students.csv`, {
+          headers: { "x-request-id": "exp-stu-1" },
+        }),
+        depsFor(stuG1.viewer),
+      );
+      expect(stuRes.status).toBe(403);
+
+      // Unknown list → 404; invalid filter → 422
+      const unknownRes = await handleGetExportCsv(
+        new Request(`${fixtureSet.baseURL}/api/v1/exports/nonexistent.csv`),
+        depsFor(sa.viewer),
+      );
+      expect(unknownRes.status).toBe(404);
+
+      const badFilterRes = await handleGetExportCsv(
+        new Request(`${fixtureSet.baseURL}/api/v1/exports/students.csv?unknownFilter=1`),
+        depsFor(sa.viewer),
+      );
+      expect(badFilterRes.status).toBe(422);
+
+      // HQ can export across campuses or filtered by campusId
+      const hqRes = await handleGetExportCsv(
+        new Request(
+          `${fixtureSet.baseURL}/api/v1/exports/students.csv?campusId=${fixtureSet.campuses.J.id}`,
+        ),
+        depsFor(sa.viewer),
+      );
+      expect(hqRes.status).toBe(200);
+      const hqCsv = await hqRes.text();
+      expect(hqCsv).toContain(stuJ1Roll);
+      expect(hqCsv).not.toContain(stuG1Roll);
     }));
 });

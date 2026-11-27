@@ -67,6 +67,7 @@ export {
   type RouteHandlerArgs,
   type RouteHandlerConfig,
   type RouteHandlerDeps,
+  type RoutePolicyEvalContext,
 } from "./route-handler";
 export {
   campusAdminAudience,
@@ -99,6 +100,7 @@ export type {
 export {
   ANONYMOUS_VIEWER,
   computeProfileComplete,
+  computeProfileCompletionPercent,
   getViewer,
   resolveViewerFromSession,
   type GetViewerOptions,

@@ -61,3 +61,21 @@ export const externalPlatform = pgEnum("external_platform", [
   "gfg",
   "hackerrank",
 ]);
+
+export const importJobKind = pgEnum("import_job_kind", ["students", "academics", "assessments"]);
+
+export const importJobStatus = pgEnum("import_job_status", [
+  "validated",
+  "confirmed",
+  "applied",
+  "failed",
+  "expired",
+  "cancelled",
+]);
+
+export const importRowAction = pgEnum("import_row_action", [
+  "create",
+  "update",
+  "unchanged",
+  "reject",
+]);

@@ -5,13 +5,17 @@ export {
   extractEmailDomain,
   isAllowedStudentEmailDomain,
   isStudentActivationTokenValid,
+  issueAndSendStudentActivation,
   matchesAllowedEmailDomain,
   normalizeEmail,
   normalizeRollNo,
   requestStudentActivation,
+  resendStudentActivationForAdmin,
   verifyStudentActivation,
+  type IssueStudentActivationOptions,
   type RequestStudentActivationInput,
   type RequestStudentActivationResult,
+  type ResendStudentActivationOptions,
   type VerifyStudentActivationInput,
   type VerifyStudentActivationResult,
 } from "./activation";
@@ -66,6 +70,7 @@ export {
   SESSION_COOKIE_NAMES,
   SESSION_POLICY,
   SET_PASSWORD_POLICY,
+  STAFF_INVITE_POLICY,
   TWO_FACTOR_COOKIE_NAMES,
 } from "./policy";
 export {
@@ -84,4 +89,19 @@ export {
   type ActiveSession,
   type OwnSessionSummary,
 } from "./sessions";
+export {
+  loadAuthRateLimits,
+  type EffectiveAuthRateLimits,
+  type RateWindow,
+} from "./rate-limit-settings";
+export {
+  acceptStaffInvite,
+  getStaffInvite,
+  InvalidStaffInviteError,
+  isAllowedStaffEmailDomain,
+  issueStaffInviteToken,
+  revokeStaffInviteTokens,
+  type AcceptStaffInviteOptions,
+  type StaffInviteDetails,
+} from "./staff-invite";
 export { summarizeUserAgent, type UserAgentSummary } from "./user-agent";

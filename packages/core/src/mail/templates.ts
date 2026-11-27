@@ -174,3 +174,78 @@ export function studentActivationTemplate(
     html: wrapHtmlEmail(subject, bodyHtml),
   };
 }
+
+export interface StaffInviteTemplateInput {
+  recipientName?: string | null;
+  campusLabel: string;
+  titleLabel: string;
+  acceptUrl: string;
+  expiresInDays: number;
+  /** TOTP enrolment is required after setting the password (HQ setting). */
+  mfaRequired: boolean;
+}
+
+/** Staff invitation to become a campus admin (plan.md §10.1 item 5, Prompt 7.3). */
+export function staffInviteTemplate(input: StaffInviteTemplateInput): MailTemplateContent {
+  const subject = "You're invited to Campus MSOT as a campus admin";
+  const hello = greeting(input.recipientName);
+  const days = input.expiresInDays;
+  const mfaLine = input.mfaRequired
+    ? "After choosing a password you will set up an authenticator app (TOTP)."
+    : "You can add an authenticator app (TOTP) afterwards for extra security.";
+
+  const text = [
+    hello,
+    "",
+    `Mirai HQ has invited you to administer ${input.campusLabel} on Campus MSOT (${input.titleLabel}).`,
+    "Use the single-use link below to accept and choose your password:",
+    "",
+    input.acceptUrl,
+    "",
+    `This link expires in ${days} days and can be used once. ${mfaLine}`,
+    "",
+    "If you did not expect this invitation, you can ignore this email.",
+  ].join("\n");
+
+  const bodyHtml = [
+    `<h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#0f172a;">Campus admin invitation</h1>`,
+    `<p style="margin:0 0 12px;font-size:14px;">${escapeHtml(hello)}</p>`,
+    `<p style="margin:0 0 12px;font-size:14px;">Mirai HQ has invited you to administer <strong>${escapeHtml(input.campusLabel)}</strong> on Campus MSOT (${escapeHtml(input.titleLabel)}).</p>`,
+    `<p style="margin:0 0 20px;"><a href="${escapeHtml(input.acceptUrl)}" style="display:inline-block;padding:10px 16px;border-radius:8px;background-color:#4f46e5;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;">Accept invitation</a></p>`,
+    `<p style="margin:0 0 12px;font-size:13px;color:#475569;">This link expires in ${days} days and can be used once. ${escapeHtml(mfaLine)}</p>`,
+    `<p style="margin:0;font-size:13px;color:#64748b;">If you did not expect this invitation, you can ignore this email.</p>`,
+  ].join("\n");
+
+  return { subject, text, html: wrapHtmlEmail(subject, bodyHtml) };
+}
+
+export interface StaffGrantNoticeTemplateInput {
+  recipientName?: string | null;
+  campusLabel: string;
+  titleLabel: string;
+  loginUrl: string;
+}
+
+/** Notice to an existing account that it now holds a campus-admin grant (Prompt 7.3). */
+export function staffGrantNoticeTemplate(
+  input: StaffGrantNoticeTemplateInput,
+): MailTemplateContent {
+  const subject = "You're now a campus admin on Campus MSOT";
+  const hello = greeting(input.recipientName);
+  const text = [
+    hello,
+    "",
+    `Mirai HQ gave your existing Campus MSOT account admin access to ${input.campusLabel} (${input.titleLabel}).`,
+    `Sign in with your usual password: ${input.loginUrl}`,
+    "",
+    "If you did not expect this, contact Mirai HQ.",
+  ].join("\n");
+  const bodyHtml = [
+    `<h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#0f172a;">Campus admin access</h1>`,
+    `<p style="margin:0 0 12px;font-size:14px;">${escapeHtml(hello)}</p>`,
+    `<p style="margin:0 0 12px;font-size:14px;">Mirai HQ gave your existing Campus MSOT account admin access to <strong>${escapeHtml(input.campusLabel)}</strong> (${escapeHtml(input.titleLabel)}).</p>`,
+    `<p style="margin:0 0 12px;font-size:14px;"><a href="${escapeHtml(input.loginUrl)}">Sign in</a> with your usual password.</p>`,
+    `<p style="margin:0;font-size:13px;color:#64748b;">If you did not expect this, contact Mirai HQ.</p>`,
+  ].join("\n");
+  return { subject, text, html: wrapHtmlEmail(subject, bodyHtml) };
+}

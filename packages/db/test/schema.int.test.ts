@@ -14,6 +14,8 @@ import {
   enrolment,
   externalAccount,
   fieldVisibilityOverride,
+  importJob,
+  importJobRow,
   rateLimitBucket,
   section,
   student,
@@ -28,6 +30,7 @@ import {
   makeSection,
   makeSession,
   makeStudent,
+  makeUser,
 } from "./fixtures";
 import { expectPgError, testDb, testOwnerPool, withRollback, type Executor } from "./harness";
 
@@ -491,13 +494,23 @@ describe("P2-AC-2 tenancy constraints", () => {
           sp.insert(allowedEmailDomain).values({ domain: "uni.example.test", kind: "student" }),
         { code: UNIQUE, constraint: "allowed_email_domain_domain_kind_key" },
       );
-      for (const domain of ["@uni.example.test", "https://uni.example.test", "localhost"]) {
+      for (const domain of [
+        "@uni.example.test",
+        "https://uni.example.test",
+        "localhost",
+        // Migration 0007: "*." only as an explicit leading prefix.
+        "*uni.example.test",
+        "*.*.uni.example.test",
+        "a.*.example.test",
+        "*.test",
+      ]) {
         await expectPgError(
           db,
           (sp) => sp.insert(allowedEmailDomain).values({ domain, kind: "student" }),
           { code: CHECK, constraint: "allowed_email_domain_format_check" },
         );
       }
+      await db.insert(allowedEmailDomain).values({ domain: "*.wild.example.test", kind: "staff" });
       await expectPgError(
         db,
         (sp) =>
@@ -676,6 +689,8 @@ describe("plan.md §9.1 conventions", () => {
       "enrolment",
       "external_account",
       "field_visibility_override",
+      "import_job",
+      "import_job_row",
       "program",
       "rate_limit_bucket",
       "role_assignment",
@@ -735,6 +750,93 @@ describe("plan.md §9.1 conventions", () => {
             expiresAt,
           }),
         { code: CHECK, constraint: "rate_limit_bucket_key_length_check" },
+      );
+    }));
+
+  it("import_job and import_job_row enforce SHA-256, 30-day retention bounds, row_no >= 1, and store no raw file", () =>
+    withRollback(async (db) => {
+      const c = await makeCampus(db);
+      const u = await makeUser(db);
+      const now = new Date("2026-11-27T10:00:00.000Z");
+      const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      const retainUntil = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const validSha = "a".repeat(64);
+
+      const [job] = await db
+        .insert(importJob)
+        .values({
+          kind: "students",
+          campusId: c.id,
+          createdBy: u.id,
+          fileName: "batch.csv",
+          fileSha256: validSha,
+          expiresAt,
+          retainUntil,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      expect(job?.status).toBe("validated");
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(importJob).values({
+            kind: "students",
+            campusId: c.id,
+            createdBy: u.id,
+            fileName: "bad-sha.csv",
+            fileSha256: "not-hex",
+            expiresAt,
+            retainUntil,
+            createdAt: now,
+          }),
+        { code: CHECK, constraint: "import_job_file_sha256_format_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(importJob).values({
+            kind: "students",
+            campusId: c.id,
+            createdBy: u.id,
+            fileName: "bad-retain.csv",
+            fileSha256: validSha,
+            expiresAt,
+            retainUntil: now,
+            createdAt: now,
+          }),
+        { code: CHECK, constraint: "import_job_retain_until_check" },
+      );
+
+      await db.insert(importJobRow).values({
+        jobId: job!.id,
+        rowNo: 1,
+        action: "create",
+        parsed: { rollNo: "DEMO-001" },
+      });
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(importJobRow).values({
+            jobId: job!.id,
+            rowNo: 0,
+            action: "reject",
+          }),
+        { code: CHECK, constraint: "import_job_row_row_no_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(importJobRow).values({
+            jobId: job!.id,
+            rowNo: 1,
+            action: "unchanged",
+          }),
+        { code: UNIQUE, constraint: "import_job_row_job_row_no_key" },
       );
     }));
 });

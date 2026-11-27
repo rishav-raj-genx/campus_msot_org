@@ -31,6 +31,10 @@ export class UnsupportedMediaTypeError extends Error {
   readonly status = 415 as const;
 }
 
+export interface RoutePolicyEvalContext extends PolicyEvalContext {
+  readonly request: Request;
+}
+
 export interface RouteHandlerConfig<TInput, TPolicyContext, TResult> {
   readonly key: string;
   readonly module: Module;
@@ -40,7 +44,7 @@ export interface RouteHandlerConfig<TInput, TPolicyContext, TResult> {
   readonly policy: (
     viewer: Viewer,
     input: TInput,
-    ctx: PolicyEvalContext,
+    ctx: RoutePolicyEvalContext,
   ) => Promise<TPolicyContext> | TPolicyContext;
   readonly audit?: AuditSpec<TInput, TPolicyContext, TResult>;
 }
@@ -248,6 +252,7 @@ export function routeHandler<TSchema extends z.ZodType, TPolicyContext, TResult 
         () =>
           config.policy(viewer, parsedInput, {
             db,
+            request,
             scopeFor: (module, intent, opts) => scopeFor(viewer, module, intent, { db, ...opts }),
           }),
       );

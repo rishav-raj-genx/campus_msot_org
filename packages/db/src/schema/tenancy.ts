@@ -158,10 +158,11 @@ export const allowedEmailDomain = pgTable(
   (t) => [
     unique("allowed_email_domain_domain_kind_key").on(t.domain, t.kind),
     index("allowed_email_domain_campus_hint_id_idx").on(t.campusHintId),
-    // Stored in lower case, as a bare host name (no scheme, no "@", at least one dot).
+    // Stored in lower case, as a bare host name (no scheme, no "@", at least one dot). A leading
+    // "*." (any subdomain) is allowed only when HQ enters it explicitly (Prompt 7.4, migration 0007).
     check(
       "allowed_email_domain_format_check",
-      sql`(${t.domain})::text ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'`,
+      sql`(${t.domain})::text ~ '^(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'`,
     ),
   ],
 );

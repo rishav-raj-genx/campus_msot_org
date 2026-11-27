@@ -47,6 +47,86 @@ const AUTH_REQUIRED_ACTION_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutco
   sa: "allow",
 };
 
+/** HQ pages: anonymous → login, everyone but the Super Admin → permission page. */
+const HQ_ROUTE_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutcome>> = {
+  ...outcomesForAll("deny"),
+  anon: "redirect_login",
+  sa: "allow",
+};
+
+/** HQ Server Actions: only the Super Admin (with TOTP) is allowed. */
+const HQ_ACTION_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutcome>> = {
+  ...outcomesForAll("deny"),
+  sa: "allow",
+};
+
+/** Campus-admin routes (`/admin/*`): Campus Admins on a campus allowed; Super Admin & students denied. */
+const ADMIN_ROUTE_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutcome>> = {
+  anon: "redirect_login",
+  stuG1: "deny",
+  stuG2: "deny",
+  stuG3: "deny",
+  stuJ1: "deny",
+  caG: "allow",
+  presG: "allow",
+  caJ: "allow",
+  sa: "deny",
+};
+
+/** Student management actions: Campus Admins (own campus) and Super Admin (all campuses) allowed. */
+const STUDENT_ADMIN_AND_HQ_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutcome>> = {
+  ...outcomesForAll("deny"),
+  caG: "allow",
+  presG: "allow",
+  caJ: "allow",
+  sa: "allow",
+};
+
+export const STUDENT_MANAGEMENT_ACTION_KEYS = [
+  "student.create",
+  "student.update",
+  "student.deactivate",
+  "student.reactivate",
+  "student.resend_activation",
+] as const;
+
+/** Phase 7.2 campus-structure actions (`hq-campus-actions.ts`), executed for real by the runner. */
+export const HQ_STRUCTURE_ACTION_KEYS = [
+  "campus.create",
+  "campus.update",
+  "campus.activate",
+  "campus.deactivate",
+  "campus.archive",
+  "campus.restore",
+  "session.create",
+  "session.update",
+  "session.set_current",
+  "batch.create",
+  "batch.update",
+  "batch.year_set",
+  "section.create",
+  "section.rename",
+  "section.delete",
+] as const;
+
+/** Phase 7.3 admin-management actions (`hq-admin-actions.ts`), executed for real by the runner. */
+export const HQ_ADMIN_ACTION_KEYS = [
+  "role.assign_student",
+  "role.invite_staff",
+  "role.revoke",
+  "role.title_change",
+] as const;
+
+/** Phase 7.4 global-settings actions (`hq-settings-actions.ts`), executed for real by the runner. */
+export const HQ_SETTINGS_ACTION_KEYS = [
+  "settings.domain_add",
+  "settings.domain_set_active",
+  "settings.update_access",
+  "settings.update_staleness",
+  "settings.update_rate_limits",
+  "settings.update_security",
+] as const;
+
 const CAMPUS_PUBLIC_FORBIDDEN_KEYS: readonly string[] = [
   "settings",
   "status",
@@ -124,6 +204,13 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
   { key: "route.auth.mfa_setup", kind: "route", module: "auth", outcomes: PUBLIC_ALLOW_ALL },
   { key: "route.auth.mfa_verify", kind: "route", module: "auth", outcomes: PUBLIC_ALLOW_ALL },
   { key: "route.auth.reauth", kind: "route", module: "auth", outcomes: PUBLIC_ALLOW_ALL },
+  {
+    key: "route.auth.staff_accept",
+    kind: "route",
+    module: "auth",
+    outcomes: PUBLIC_ALLOW_ALL,
+    notes: "Public staff-invite landing; the single-use token is the credential.",
+  },
 
   // ── Reserved Interview Practice redirect routes ────────────────────────────────────────────────
   {
@@ -214,6 +301,35 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     },
   },
   {
+    key: "route.admin.students",
+    kind: "route",
+    module: "students",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+    forbiddenKeys: {
+      campus_admin_student: ["phone", "userId", "deactivatedAt", "deactivationReason"],
+      campus_admin_staff: ["userId"],
+    },
+    notes: "Own campus implicit; ?campusId=<other> is rejected (403) and audited as authz.denied.",
+  },
+  {
+    key: "route.admin.students_new",
+    kind: "route",
+    module: "students",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+    notes: "Own campus implicit.",
+  },
+  {
+    key: "route.admin.student_detail",
+    kind: "route",
+    module: "students",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+    forbiddenKeys: {
+      campus_admin_student: ["phone", "userId", "deactivatedAt", "deactivationReason"],
+      campus_admin_staff: ["userId"],
+    },
+    notes: "Own campus only; another campus student returns 404.",
+  },
+  {
     key: "route.zone.hq",
     kind: "route",
     module: "tenancy",
@@ -228,6 +344,59 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
       caJ: "deny",
       sa: "allow",
     },
+  },
+
+  {
+    key: "route.hq.campuses",
+    kind: "route",
+    module: "tenancy",
+    outcomes: HQ_ROUTE_OUTCOMES,
+    notes: "Campus list; the campus selector filters only (DS-5).",
+  },
+  {
+    key: "route.hq.campus",
+    kind: "route",
+    module: "tenancy",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.hq.admins",
+    kind: "route",
+    module: "admin_team",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.hq.students",
+    kind: "route",
+    module: "students",
+    outcomes: HQ_ROUTE_OUTCOMES,
+    forbiddenKeys: {
+      super_admin: ["password", "passwordHash", "secret", "backupCodes"],
+    },
+    notes: "All campuses; top-bar campus filter never narrows Scope (DS-5).",
+  },
+  {
+    key: "route.hq.students_new",
+    kind: "route",
+    module: "students",
+    outcomes: HQ_ROUTE_OUTCOMES,
+    notes: "HQ student creation with campus selector.",
+  },
+  {
+    key: "route.hq.student_detail",
+    kind: "route",
+    module: "students",
+    outcomes: HQ_ROUTE_OUTCOMES,
+    forbiddenKeys: {
+      super_admin: ["password", "passwordHash", "secret", "backupCodes"],
+    },
+    notes: "HQ detail view including Profile & Roster + Activity + Transfer.",
+  },
+  {
+    key: "route.hq.settings",
+    kind: "route",
+    module: "settings",
+    outcomes: HQ_ROUTE_OUTCOMES,
   },
 
   // ── API endpoints ──────────────────────────────────────────────────────────────────────────────
@@ -269,6 +438,14 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
       campus_admin_staff: ME_API_AUTHENTICATED_FORBIDDEN_KEYS,
       super_admin: ME_API_AUTHENTICATED_FORBIDDEN_KEYS,
     },
+  },
+  {
+    key: "api.exports.csv",
+    kind: "route",
+    module: "exports",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+    notes:
+      "Students and anonymous denied; campus admins export own campus + audience columns; HQ exports all/filtered.",
   },
 
   // ── Phase 4 Server Actions ─────────────────────────────────────────────────────────────────────
@@ -333,6 +510,53 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     module: "auth",
     outcomes: AUTH_REQUIRED_ACTION_OUTCOMES,
     notes: "Also requires sign-in or /reauth within 15 minutes and the current password.",
+  },
+  // ── Phase 7.2 HQ campus structure (Super Admin only; campus admins and students denied) ──────────
+  ...HQ_STRUCTURE_ACTION_KEYS.map((key): AuthzMatrixRow => ({
+    key,
+    kind: "action",
+    module: "tenancy",
+    outcomes: HQ_ACTION_OUTCOMES,
+    notes:
+      "Executed for real per fixture (hq-probes.ts); a campus admin naming another campus's ids is denied (403).",
+  })),
+  // ── Phase 7.3 admin management (Super Admin only, fresh re-auth; self-changes refused) ─────────
+  ...HQ_ADMIN_ACTION_KEYS.map((key): AuthzMatrixRow => ({
+    key,
+    kind: "action",
+    module: "admin_team",
+    outcomes: HQ_ACTION_OUTCOMES,
+    notes: "Executed for real per fixture (hq-probes.ts). Changing one's own grant → 403.",
+  })),
+  {
+    key: "auth.staff_invite_accept",
+    kind: "action",
+    module: "auth",
+    outcomes: PUBLIC_ALLOW_ALL,
+    notes: "Public; each fixture accepts its own fresh invite (executed for real).",
+  },
+  // ── Phase 7.4 global settings (Super Admin only, fresh re-auth) ────────────────────────────────
+  ...HQ_SETTINGS_ACTION_KEYS.map((key): AuthzMatrixRow => ({
+    key,
+    kind: "action",
+    module: "settings",
+    outcomes: HQ_ACTION_OUTCOMES,
+    notes: "Executed for real per fixture (hq-probes.ts).",
+  })),
+  // ── Phase 8.3 student management (Campus Admins + Super Admin; transfer HQ-only) ────────────────
+  ...STUDENT_MANAGEMENT_ACTION_KEYS.map((key): AuthzMatrixRow => ({
+    key,
+    kind: "action",
+    module: "students",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+    notes: "Executed for real per fixture (student-probes.ts); cross-campus target → 404/403.",
+  })),
+  {
+    key: "student.transfer",
+    kind: "action",
+    module: "students",
+    outcomes: HQ_ACTION_OUTCOMES,
+    notes: "HQ-only cross-campus transfer; Campus Admins denied (403).",
   },
 ] as const;
 

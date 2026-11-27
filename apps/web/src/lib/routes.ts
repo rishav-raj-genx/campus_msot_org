@@ -17,6 +17,7 @@ export const PUBLIC_ROUTES = [
   "/mfa/setup",
   "/mfa/verify",
   "/reauth",
+  "/staff/accept",
 ] as const;
 
 /**

@@ -12,7 +12,8 @@ import { getMailer, MailDeliveryError, sendStudentActivationEmail, type Mailer }
 import { consume, hashRateLimitKey } from "../ratelimit";
 import { hashOneTimeToken } from "./bootstrap";
 import { AuthConfigError, createAuth, hashIpAddress, type Auth } from "./instance";
-import { ACTIVATION_POLICY, AUTH_RATE_LIMITS, PASSWORD_POLICY } from "./policy";
+import { ACTIVATION_POLICY, PASSWORD_POLICY } from "./policy";
+import { loadAuthRateLimits } from "./rate-limit-settings";
 
 function requireAuthSecret(secret: string | undefined): string {
   if (!secret) {
@@ -104,6 +105,125 @@ function buildIpHash(secret: string | undefined, ip: string): string {
   return createHash("sha256").update(`ip:${ip}`).digest("hex").slice(0, 32);
 }
 
+export interface IssueStudentActivationOptions {
+  readonly studentId: string;
+  readonly campusId: string;
+  readonly email: string;
+  readonly fullName: string;
+  readonly baseURL?: string;
+  readonly mailer?: Mailer;
+  readonly logger?: Logger;
+  readonly now?: Date;
+  readonly requestId?: string | null;
+  readonly deleteOnMailError?: boolean;
+}
+
+/**
+ * Create a 30-min single-use `student_activation` token (SHA-256 hashed) and send the activation
+ * email. Shared by self-service activation requests and admin "Resend activation" (Prompt 8.3).
+ */
+export async function issueAndSendStudentActivation(
+  db: Executor,
+  options: IssueStudentActivationOptions,
+): Promise<{ readonly tokenId: string }> {
+  const now = options.now ?? new Date();
+  const env = loadServerEnv();
+  const baseURL = (options.baseURL ?? env.APP_BASE_URL ?? "http://localhost:3000").replace(
+    /\/+$/,
+    "",
+  );
+  const logger = options.logger ?? createLogger({ name: "auth-activation", level: env.LOG_LEVEL });
+  const mailer = options.mailer ?? getMailer();
+
+  const rawToken = randomBytes(32).toString("base64url");
+  const tokenHash = hashOneTimeToken(rawToken);
+  const expiresAt = new Date(now.getTime() + ACTIVATION_POLICY.expiresInMs);
+
+  const [createdToken] = await db
+    .insert(schema.activationToken)
+    .values({
+      purpose: "student_activation",
+      tokenHash,
+      studentId: options.studentId,
+      userId: null,
+      expiresAt,
+    })
+    .returning({ id: schema.activationToken.id });
+  if (!createdToken) throw new Error("activation_token insert returned no row");
+
+  const activationUrl = `${baseURL}/activate/verify?token=${encodeURIComponent(rawToken)}`;
+  try {
+    await sendStudentActivationEmail(mailer, {
+      to: options.email,
+      recipientName: options.fullName,
+      activationUrl,
+      expiresInMinutes: ACTIVATION_POLICY.expiresInMinutes,
+      ...(options.requestId ? { requestId: options.requestId } : {}),
+    });
+  } catch (error) {
+    if (error instanceof MailDeliveryError && options.deleteOnMailError) {
+      logger.error(
+        {
+          event: "auth.activation_email_failed",
+          studentId: options.studentId,
+          errorName: error.name,
+        },
+        "failed to deliver student activation email",
+      );
+      await db.delete(schema.activationToken).where(eq(schema.activationToken.id, createdToken.id));
+    } else {
+      throw error;
+    }
+  }
+  return { tokenId: createdToken.id };
+}
+
+export interface ResendStudentActivationOptions {
+  readonly studentId: string;
+  readonly campusId: string;
+  readonly email: string;
+  readonly fullName: string;
+  readonly secret?: string;
+  readonly baseURL?: string;
+  readonly mailer?: Mailer;
+  readonly logger?: Logger;
+  readonly now?: Date;
+  readonly requestId?: string | null;
+}
+
+/**
+ * Admin-initiated resend of a student activation email (Prompt 8.3). Rate-limited per email using
+ * `rateLimits.auth.activationPerEmail` and reuses Phase 6 token creation.
+ */
+export async function resendStudentActivationForAdmin(
+  db: Executor,
+  options: ResendStudentActivationOptions,
+): Promise<{ readonly tokenId: string }> {
+  const now = options.now ?? new Date();
+  const env = loadServerEnv();
+  const secret = options.secret ?? env.BETTER_AUTH_SECRET;
+  if (env.NODE_ENV === "production" && !secret) {
+    throw new AuthConfigError("BETTER_AUTH_SECRET is required in production.");
+  }
+  const email = normalizeEmail(options.email);
+  const limits = await loadAuthRateLimits(db);
+  const limitRes = await consume(
+    hashRateLimitKey("activation-email", email, secret),
+    limits.activationPerEmail.limit,
+    limits.activationPerEmail.windowSec,
+    { db, now },
+  );
+  if (!limitRes.allowed) {
+    throw new ActivationRateLimitError(limitRes.retryAfterSec);
+  }
+  return issueAndSendStudentActivation(db, {
+    ...options,
+    email,
+    now,
+    deleteOnMailError: false,
+  });
+}
+
 /**
  * Request a student roster activation link (plan.md §6.2, §10.1 item 8):
  * - Normalises email (trim, lowercase)
@@ -139,17 +259,19 @@ export async function requestStudentActivation(
   const logger = options.logger ?? createLogger({ name: "auth-activation", level: env.LOG_LEVEL });
   const resolveMailer = () => options.mailer ?? getMailer();
 
+  // Limits come from the HQ-editable `rateLimits.auth` setting (Prompt 7.4).
+  const limits = await loadAuthRateLimits(db);
   const rateResults = await Promise.all([
     consume(
       hashRateLimitKey("activation-ip", ip, secret),
-      AUTH_RATE_LIMITS.activationPerIp.limit,
-      AUTH_RATE_LIMITS.activationPerIp.windowSec,
+      limits.activationPerIp.limit,
+      limits.activationPerIp.windowSec,
       { db, now },
     ),
     consume(
       hashRateLimitKey("activation-email", email, secret),
-      AUTH_RATE_LIMITS.activationPerEmail.limit,
-      AUTH_RATE_LIMITS.activationPerEmail.windowSec,
+      limits.activationPerEmail.limit,
+      limits.activationPerEmail.windowSec,
       { db, now },
     ),
   ]);
@@ -180,21 +302,6 @@ export async function requestStudentActivation(
       .limit(1);
 
     if (eligibleStudent) {
-      const rawToken = randomBytes(32).toString("base64url");
-      const tokenHash = hashOneTimeToken(rawToken);
-      const expiresAt = new Date(now.getTime() + ACTIVATION_POLICY.expiresInMs);
-
-      const [createdToken] = await db
-        .insert(schema.activationToken)
-        .values({
-          purpose: "student_activation",
-          tokenHash,
-          studentId: eligibleStudent.id,
-          userId: null,
-          expiresAt,
-        })
-        .returning({ id: schema.activationToken.id });
-
       const ipHash = buildIpHash(secret, ip);
       const baseActor = options.actor ?? { kind: "anonymous" as const };
       const actor: AuditActor =
@@ -219,34 +326,18 @@ export async function requestStudentActivation(
         db,
       );
 
-      const activationUrl = `${baseURL}/activate/verify?token=${encodeURIComponent(rawToken)}`;
-      try {
-        await sendStudentActivationEmail(resolveMailer(), {
-          to: eligibleStudent.officialEmail,
-          recipientName: eligibleStudent.fullName,
-          activationUrl,
-          expiresInMinutes: ACTIVATION_POLICY.expiresInMinutes,
-          ...(options.requestId ? { requestId: options.requestId } : {}),
-        });
-      } catch (error) {
-        if (error instanceof MailDeliveryError) {
-          logger.error(
-            {
-              event: "auth.activation_email_failed",
-              studentId: eligibleStudent.id,
-              errorName: error.name,
-            },
-            "failed to deliver student activation email",
-          );
-          if (createdToken) {
-            await db
-              .delete(schema.activationToken)
-              .where(eq(schema.activationToken.id, createdToken.id));
-          }
-        } else {
-          throw error;
-        }
-      }
+      await issueAndSendStudentActivation(db, {
+        studentId: eligibleStudent.id,
+        campusId: eligibleStudent.campusId,
+        email: eligibleStudent.officialEmail,
+        fullName: eligibleStudent.fullName,
+        baseURL,
+        mailer: resolveMailer(),
+        logger,
+        now,
+        requestId: options.requestId ?? null,
+        deleteOnMailError: true,
+      });
     }
   }
 
@@ -291,7 +382,10 @@ export async function isStudentActivationTokenValid(
         eq(schema.activationToken.purpose, "student_activation"),
         isNull(schema.activationToken.usedAt),
         gt(schema.activationToken.expiresAt, now),
-        lt(schema.activationToken.attempts, ACTIVATION_POLICY.maxRollNoAttempts),
+        lt(
+          schema.activationToken.attempts,
+          (await loadAuthRateLimits(db)).rollNumberAttemptsPerToken,
+        ),
       ),
     )
     .limit(1);
@@ -362,6 +456,7 @@ export async function verifyStudentActivation(
   const now = options.now ?? new Date();
   const ip = options.ip?.trim() || "local";
   const tokenHash = hashOneTimeToken(token);
+  const maxRollNoAttempts = (await loadAuthRateLimits(db)).rollNumberAttemptsPerToken;
 
   const [tok] = await db
     .select()
@@ -379,7 +474,7 @@ export async function verifyStudentActivation(
     !tok ||
     tok.usedAt !== null ||
     tok.expiresAt <= now ||
-    tok.attempts >= ACTIVATION_POLICY.maxRollNoAttempts ||
+    tok.attempts >= maxRollNoAttempts ||
     !tok.studentId
   ) {
     return { status: "invalid", reason: "invalid_token" };
@@ -406,7 +501,7 @@ export async function verifyStudentActivation(
   );
   if (!rollMatches) {
     const nextAttempts = tok.attempts + 1;
-    const shouldBurn = nextAttempts >= ACTIVATION_POLICY.maxRollNoAttempts;
+    const shouldBurn = nextAttempts >= maxRollNoAttempts;
     await db
       .update(schema.activationToken)
       .set({

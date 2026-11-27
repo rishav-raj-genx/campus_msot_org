@@ -7,6 +7,7 @@ import {
   getActiveGrantsForUser,
   getActiveSession,
   getAuth,
+  MfaRequiredError,
   requireMfaSatisfied,
   revokeSession,
   touchSessionActivity,
@@ -14,6 +15,7 @@ import {
   type ActiveSession,
   type Auth,
 } from "../auth";
+import { getSetting } from "../settings";
 
 import type {
   AnonymousViewer,
@@ -48,6 +50,30 @@ function hasText(value: string | null | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+export const PROF01_FIELD_COUNT = 9;
+
+/**
+ * Compute PROF-01 profile completion percentage (0..100) from the 9 PROF-01 fields that exist in
+ * the schema (`fullName`, `officialEmail`, `campusId`, `rollNo`, `batchId`, `githubUrl`,
+ * `linkedinUrl`, `resumeUrl`, `leetcodeHandle`). Grows in Phase 10 as students complete profiles.
+ */
+export function computeProfileCompletionPercent(
+  input: Omit<ProfileCompletenessInput, "status">,
+): number {
+  const filled = [
+    input.fullName,
+    input.officialEmail,
+    input.campusId,
+    input.rollNo,
+    input.batchId,
+    input.githubUrl,
+    input.linkedinUrl,
+    input.resumeUrl,
+    input.leetcodeHandle,
+  ].filter(hasText).length;
+  return Math.round((filled * 100) / PROF01_FIELD_COUNT);
+}
+
 /**
  * Compute PROF-01 profile completeness (plan.md §3.3, §11.2):
  * active roster student with name, email, campus, batch, roll number, GitHub URL, LinkedIn URL,
@@ -55,17 +81,7 @@ function hasText(value: string | null | undefined): boolean {
  */
 export function computeProfileComplete(input: ProfileCompletenessInput): boolean {
   if (input.status !== "active") return false;
-  return (
-    hasText(input.fullName) &&
-    hasText(input.officialEmail) &&
-    hasText(input.campusId) &&
-    hasText(input.rollNo) &&
-    hasText(input.batchId) &&
-    hasText(input.githubUrl) &&
-    hasText(input.linkedinUrl) &&
-    hasText(input.resumeUrl) &&
-    hasText(input.leetcodeHandle)
-  );
+  return computeProfileCompletionPercent(input) === 100;
 }
 
 function toViewerGrants(grants: readonly ActiveGrant[]): ViewerGrant[] {
@@ -174,6 +190,11 @@ export interface ViewerResolutionDeps {
     lastActiveAt: Date | null;
   }) => Promise<boolean>;
   readonly loadStudent: (userId: string) => Promise<ViewerStudent | undefined>;
+  /**
+   * `security.requireMfaForCampusAdmins` (Phase 7). Only consulted for a campus admin who has not
+   * enrolled TOTP; omitted in unit tests (= not required).
+   */
+  readonly campusAdminMfaRequired?: () => Promise<boolean>;
 }
 
 /**
@@ -204,6 +225,18 @@ export async function resolveViewerFromSession(
     twoFactorEnabled: activeSession.user.twoFactorEnabled === true,
     grants,
   });
+  // HQ can require TOTP for campus admins (plan.md §10.1 item 4): until they enrol, they are held
+  // at /mfa/setup exactly like a Super Admin without TOTP.
+  if (
+    activeSession.user.twoFactorEnabled !== true &&
+    grants.some((grant) => grant.role === "campus_admin" && grant.revokedAt === null) &&
+    deps.campusAdminMfaRequired &&
+    (await deps.campusAdminMfaRequired())
+  ) {
+    throw new MfaRequiredError(
+      "Two-factor authentication enrolment is required for campus admins.",
+    );
+  }
 
   await deps.touchSessionActivity({ id: activeSession.session.id, lastActiveAt });
 
@@ -256,6 +289,7 @@ export async function getViewer(options: GetViewerOptions = {}): Promise<Viewer>
       revokeSession: (sessionId) => revokeSession(db, sessionId),
       touchSessionActivity: (session) => touchSessionActivity(db, session, now),
       loadStudent: (userId) => loadViewerStudent(db, userId),
+      campusAdminMfaRequired: () => getSetting(db, "security.requireMfaForCampusAdmins"),
     },
     now,
   );

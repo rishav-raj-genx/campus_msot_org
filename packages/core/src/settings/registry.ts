@@ -97,6 +97,13 @@ export const SETTINGS = {
     description: "Authentication and activation rate limits (§10.1 item 8).",
     consumer: "Phases 4 and 6 (login, reset, activation)",
   }),
+  "security.requireMfaForCampusAdmins": define({
+    schema: z.boolean(),
+    default: false,
+    description:
+      "Campus admins must enrol TOTP before using /admin; staff invites then require TOTP at accept (§10.1 item 4).",
+    consumer: "Phase 7 (staff invites, /admin guard)",
+  }),
   "rateLimits.profileSavesPerHour": define({
     schema: positiveInt(1_000),
     default: 30,

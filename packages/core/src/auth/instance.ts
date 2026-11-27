@@ -24,12 +24,12 @@ import {
 import { consume, hashRateLimitKey } from "../ratelimit";
 import {
   AUTH_APP_NAME,
-  AUTH_RATE_LIMITS,
   DISABLED_AUTH_PATHS,
   PASSWORD_POLICY,
   PASSWORD_RESET_POLICY,
   SESSION_POLICY,
 } from "./policy";
+import { loadAuthRateLimits } from "./rate-limit-settings";
 
 export interface CreateAuthOptions {
   /** Database (or transaction, in tests) Better Auth reads and writes. */
@@ -202,11 +202,13 @@ export function createAuth(options: CreateAuthOptions) {
         if (ctx.path === "/sign-in/email") {
           const email = normalizedEmailFromBody(ctx.body);
           const ip = extractClientIp(ctx.headers ?? ctx.request?.headers);
+          // Limits come from the HQ-editable `rateLimits.auth` setting (Prompt 7.4).
+          const limits = await loadAuthRateLimits(db);
           const checks = [
             consume(
               hashRateLimitKey("login-ip", ip, secret),
-              AUTH_RATE_LIMITS.loginPerIp.limit,
-              AUTH_RATE_LIMITS.loginPerIp.windowSec,
+              limits.loginPerIp.limit,
+              limits.loginPerIp.windowSec,
               { db },
             ),
           ];
@@ -214,8 +216,8 @@ export function createAuth(options: CreateAuthOptions) {
             checks.push(
               consume(
                 hashRateLimitKey("login-email", email, secret),
-                AUTH_RATE_LIMITS.loginPerEmail.limit,
-                AUTH_RATE_LIMITS.loginPerEmail.windowSec,
+                limits.loginPerEmail.limit,
+                limits.loginPerEmail.windowSec,
                 { db },
               ),
             );
@@ -237,10 +239,11 @@ export function createAuth(options: CreateAuthOptions) {
         if (ctx.path === "/request-password-reset") {
           const email = normalizedEmailFromBody(ctx.body);
           if (email) {
+            const limits = await loadAuthRateLimits(db);
             const result = await consume(
               hashRateLimitKey("reset-email", email, secret),
-              AUTH_RATE_LIMITS.resetPerEmail.limit,
-              AUTH_RATE_LIMITS.resetPerEmail.windowSec,
+              limits.resetPerEmail.limit,
+              limits.resetPerEmail.windowSec,
               { db },
             );
             if (!result.allowed) {

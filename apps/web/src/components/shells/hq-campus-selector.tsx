@@ -1,0 +1,66 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useId, useTransition } from "react";
+
+import { ChevronDownIcon } from "@/components/ui/icons";
+import { cn } from "@/lib/cn";
+
+export interface HqCampusSelectorOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+const COOKIE = "msot.hq_campus";
+
+/**
+ * "All campuses / one campus" filter in the HQ top bar (DS-5). It only sets a cookie and refreshes
+ * the page; server components read it to filter lists. It grants and narrows nothing.
+ */
+export function HqCampusSelector({
+  options,
+  selectedId,
+}: {
+  options: readonly HqCampusSelectorOption[];
+  selectedId: string | null;
+}) {
+  const id = useId();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+
+  function onChange(value: string) {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = value
+      ? `${COOKIE}=${encodeURIComponent(value)}; Path=/hq; Max-Age=31536000; SameSite=Lax${secure}`
+      : `${COOKIE}=; Path=/hq; Max-Age=0; SameSite=Lax${secure}`;
+    startTransition(() => router.refresh());
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <label htmlFor={id} className="sr-only text-sm text-text-muted sm:not-sr-only">
+        Campus filter
+      </label>
+      <div className="relative">
+        <select
+          id={id}
+          value={selectedId ?? ""}
+          onChange={(event) => onChange(event.target.value)}
+          aria-busy={pending}
+          className={cn(
+            "h-9 max-w-40 appearance-none truncate rounded-control border border-border-strong bg-surface-raised pr-8 pl-2 text-sm sm:max-w-64",
+            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+          )}
+        >
+          <option value="">All campuses</option>
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-text-muted" />
+      </div>
+    </div>
+  );
+}

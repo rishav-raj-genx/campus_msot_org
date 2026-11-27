@@ -7,9 +7,13 @@ import { resolveMailConfig, type MailTransportConfig } from "./config";
 import {
   passwordResetNotificationTemplate,
   passwordResetTemplate,
+  staffGrantNoticeTemplate,
+  staffInviteTemplate,
   studentActivationTemplate,
   type PasswordResetNotificationTemplateInput,
   type PasswordResetTemplateInput,
+  type StaffGrantNoticeTemplateInput,
+  type StaffInviteTemplateInput,
   type StudentActivationTemplateInput,
 } from "./templates";
 
@@ -190,6 +194,32 @@ export async function sendStudentActivationEmail(
   return mailer.sendMail({
     to: params.to,
     template: "student_activation",
+    ...rendered,
+    ...(params.requestId ? { requestId: params.requestId } : {}),
+  });
+}
+
+export async function sendStaffInviteEmail(
+  mailer: Mailer,
+  params: StaffInviteTemplateInput & { to: string; requestId?: string },
+): Promise<SendMailResult> {
+  const rendered = staffInviteTemplate(params);
+  return mailer.sendMail({
+    to: params.to,
+    template: "staff_invite",
+    ...rendered,
+    ...(params.requestId ? { requestId: params.requestId } : {}),
+  });
+}
+
+export async function sendStaffGrantNoticeEmail(
+  mailer: Mailer,
+  params: StaffGrantNoticeTemplateInput & { to: string; requestId?: string },
+): Promise<SendMailResult> {
+  const rendered = staffGrantNoticeTemplate(params);
+  return mailer.sendMail({
+    to: params.to,
+    template: "staff_grant_notice",
     ...rendered,
     ...(params.requestId ? { requestId: params.requestId } : {}),
   });

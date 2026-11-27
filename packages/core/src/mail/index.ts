@@ -8,6 +8,8 @@ export {
   sendMail,
   sendPasswordResetEmail,
   sendPasswordResetNotificationEmail,
+  sendStaffGrantNoticeEmail,
+  sendStaffInviteEmail,
   sendStudentActivationEmail,
   type CreateMailerOptions,
   type Mailer,
@@ -17,9 +19,13 @@ export {
 export {
   passwordResetNotificationTemplate,
   passwordResetTemplate,
+  staffGrantNoticeTemplate,
+  staffInviteTemplate,
   studentActivationTemplate,
   type MailTemplateContent,
   type PasswordResetNotificationTemplateInput,
   type PasswordResetTemplateInput,
+  type StaffGrantNoticeTemplateInput,
+  type StaffInviteTemplateInput,
   type StudentActivationTemplateInput,
 } from "./templates";

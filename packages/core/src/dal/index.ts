@@ -9,13 +9,14 @@ import {
   getDb,
   listCampusBatches,
   listCampusSections,
-  listCampusStudents,
   schema,
   type Executor,
   type StudentListParams,
 } from "@campus-msot/db";
 
 import { ForbiddenError, NotFoundError, project, type Scope } from "../authz";
+
+export type DalExecutor = Executor;
 
 export function assertValidScope(scope: Scope): void {
   if (!scope || typeof scope !== "object") {
@@ -25,20 +26,6 @@ export function assertValidScope(scope: Scope): void {
 }
 
 export type DalStudentListParams = Omit<StudentListParams, "campusIds">;
-
-/** List students within `scope`, projecting every row through `scope.audience`. */
-export async function listStudents(
-  scope: Scope,
-  params: DalStudentListParams = {},
-  db: Executor = getDb(),
-) {
-  assertValidScope(scope);
-  const rows = await listCampusStudents(db, {
-    campusIds: scope.campusIds,
-    ...params,
-  });
-  return rows.map((row) => project(row, "student", scope.audience));
-}
 
 /** Count students within `scope`. */
 export async function countStudents(
@@ -154,3 +141,12 @@ export async function getOwnMemberContext(
 
   return { campusLabel: row.displayLabel ?? row.name, batchLabel: enrolled?.label ?? null };
 }
+
+// Phase 7: HQ structure, admin management and global settings (Super Admin scope only).
+export * from "./hq-structure";
+export * from "./hq-admins";
+export * from "./hq-settings";
+// Phase 8: Student roster management (Campus Admin + Super Admin scope).
+export * from "./students";
+export * from "./student-management";
+export { mapConstraintErrors, pgErrorInfo, RuleViolationError, type PgErrorInfo } from "./rules";

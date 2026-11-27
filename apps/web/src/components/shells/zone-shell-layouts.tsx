@@ -5,6 +5,10 @@ import { usePathname } from "next/navigation";
 
 import type { ReactNode } from "react";
 
+import {
+  HqCampusSelector,
+  type HqCampusSelectorOption,
+} from "@/components/shells/hq-campus-selector";
 import { AdminShell, HqShell, MemberShell } from "@/components/shells/shells";
 import { buttonClasses } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/form";
@@ -13,7 +17,9 @@ import { logoutAction } from "@/lib/auth-actions";
 function AccountControls({ email, settingsHref }: { email: string; settingsHref?: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-text-muted">{email}</span>
+      <span className="max-w-48 truncate text-sm text-text-muted" title={email}>
+        {email}
+      </span>
       {settingsHref ? (
         <Link href={settingsHref} className={buttonClasses("ghost", "sm")}>
           Settings
@@ -69,14 +75,22 @@ export function AdminShellLayout({
 
 export function HqShellLayout({
   viewerEmail,
+  campusOptions,
+  selectedCampusId,
   children,
 }: {
   viewerEmail: string;
+  campusOptions: readonly HqCampusSelectorOption[];
+  selectedCampusId: string | null;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   return (
-    <HqShell pathname={pathname} account={<AccountControls email={viewerEmail} />}>
+    <HqShell
+      pathname={pathname}
+      campusSelector={<HqCampusSelector options={campusOptions} selectedId={selectedCampusId} />}
+      account={<AccountControls email={viewerEmail} />}
+    >
       {children}
     </HqShell>
   );

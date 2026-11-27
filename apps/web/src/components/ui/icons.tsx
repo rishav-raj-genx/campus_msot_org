@@ -120,6 +120,13 @@ export const RefreshIcon = createIcon(
     <path d="M21 3v5h-5M3 21v-5h5" />
   </>,
 );
+export const DownloadIcon = createIcon(
+  "download",
+  <>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <path d="m7 10 5 5 5-5M12 15V3" />
+  </>,
+);
 export const InboxIcon = createIcon(
   "inbox",
   <>

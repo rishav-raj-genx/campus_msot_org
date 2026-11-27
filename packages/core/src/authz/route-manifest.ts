@@ -150,6 +150,15 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     appFile: "(public)/reauth/page.tsx",
   },
 
+  {
+    key: "route.auth.staff_accept",
+    pattern: "/staff/accept",
+    samplePath: "/staff/accept",
+    zone: "auth_public",
+    module: "auth",
+    appFile: "(public)/staff/accept/page.tsx",
+  },
+
   // Reserved Interview Practice redirects (307 -> /practice in proxy.ts)
   {
     key: "route.practice.reserved_subpath",
@@ -220,12 +229,92 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     appFile: "admin/page.tsx",
   },
   {
+    key: "route.admin.students",
+    pattern: "/admin/students",
+    samplePath: "/admin/students",
+    zone: "admin",
+    module: "students",
+    appFile: "admin/students/page.tsx",
+  },
+  {
+    key: "route.admin.students_new",
+    pattern: "/admin/students/new",
+    samplePath: "/admin/students/new",
+    zone: "admin",
+    module: "students",
+    appFile: "admin/students/new/page.tsx",
+  },
+  {
+    key: "route.admin.student_detail",
+    pattern: "/admin/students/[id]",
+    samplePath: "/admin/students/01900000-0000-7000-8000-000000000001",
+    zone: "admin",
+    module: "students",
+    appFile: "admin/students/[id]/page.tsx",
+  },
+  {
     key: "route.zone.hq",
     pattern: "/hq",
     samplePath: "/hq",
     zone: "hq",
     module: "tenancy",
     appFile: "hq/page.tsx",
+  },
+  {
+    key: "route.hq.campuses",
+    pattern: "/hq/campuses",
+    samplePath: "/hq/campuses",
+    zone: "hq",
+    module: "tenancy",
+    appFile: "hq/campuses/page.tsx",
+  },
+  {
+    key: "route.hq.campus",
+    pattern: "/hq/campuses/[slug]",
+    samplePath: "/hq/campuses/ghaziabad",
+    zone: "hq",
+    module: "tenancy",
+    appFile: "hq/campuses/[slug]/page.tsx",
+  },
+  {
+    key: "route.hq.admins",
+    pattern: "/hq/admins",
+    samplePath: "/hq/admins",
+    zone: "hq",
+    module: "admin_team",
+    appFile: "hq/admins/page.tsx",
+  },
+  {
+    key: "route.hq.students",
+    pattern: "/hq/students",
+    samplePath: "/hq/students",
+    zone: "hq",
+    module: "students",
+    appFile: "hq/students/page.tsx",
+  },
+  {
+    key: "route.hq.students_new",
+    pattern: "/hq/students/new",
+    samplePath: "/hq/students/new",
+    zone: "hq",
+    module: "students",
+    appFile: "hq/students/new/page.tsx",
+  },
+  {
+    key: "route.hq.student_detail",
+    pattern: "/hq/students/[id]",
+    samplePath: "/hq/students/01900000-0000-7000-8000-000000000001",
+    zone: "hq",
+    module: "students",
+    appFile: "hq/students/[id]/page.tsx",
+  },
+  {
+    key: "route.hq.settings",
+    pattern: "/hq/settings",
+    samplePath: "/hq/settings",
+    zone: "hq",
+    module: "settings",
+    appFile: "hq/settings/page.tsx",
   },
 
   // API endpoints
@@ -252,6 +341,14 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     zone: "api",
     module: "auth",
     appFile: "api/v1/me/route.ts",
+  },
+  {
+    key: "api.exports.csv",
+    pattern: "/api/v1/exports/[list]",
+    samplePath: "/api/v1/exports/students.csv",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/exports/[list]/route.ts",
   },
 ] as const;
 

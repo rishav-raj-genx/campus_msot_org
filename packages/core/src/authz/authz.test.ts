@@ -439,6 +439,17 @@ describe("scopeFor() and DS-1 / DS-3 / DS-5 / DS-6", () => {
     const presScope = await scopeFor(presG, "students", "read");
     expect(presScope.audience).toBe("campus_admin_student");
     expect(presScope.campusIds).toEqual([CAMPUS_G]);
+
+    // Phase 9: campus admins can obtain imports write scope for their own campus only.
+    const importScope = await scopeFor(caG, "imports", "write");
+    expect(importScope.campusIds).toEqual([CAMPUS_G]);
+    await expect(
+      scopeFor(caG, "imports", "write", { requestedCampusId: CAMPUS_J }),
+    ).rejects.toMatchObject({
+      name: "ForbiddenError",
+      status: 403,
+      reason: "campus_scope_mismatch",
+    });
   });
 
   it("DS-3: applies directory.crossCampus and leaderboard.studentScope settings for students", async () => {
@@ -759,5 +770,33 @@ describe("resolveViewerFromSession() and computeProfileComplete()", () => {
     );
     expect(touchSessionActivity).toHaveBeenCalledTimes(1);
     expect(okViewer.authenticated).toBe(true);
+
+    // Phase 7: security.requireMfaForCampusAdmins holds an un-enrolled campus admin at /mfa/setup.
+    const caGrant: ActiveGrant = {
+      id: "g-2",
+      role: "campus_admin",
+      campusId: CAMPUS_G,
+      title: "campus_manager",
+      revokedAt: null,
+    };
+    const caDeps = (required: boolean) => ({
+      getActiveGrants: () => Promise.resolve([caGrant]),
+      revokeSession,
+      touchSessionActivity,
+      loadStudent: () => Promise.resolve(undefined),
+      campusAdminMfaRequired: vi.fn(() => Promise.resolve(required)),
+    });
+    await expect(
+      resolveViewerFromSession(activeSession, caDeps(true), freshNow),
+    ).rejects.toBeInstanceOf(MfaRequiredError);
+    expect(
+      (await resolveViewerFromSession(activeSession, caDeps(false), freshNow)).authenticated,
+    ).toBe(true);
+    // Enrolled campus admins never trigger the settings read.
+    const enrolledDeps = caDeps(true);
+    expect(
+      (await resolveViewerFromSession(enrolledSession, enrolledDeps, freshNow)).authenticated,
+    ).toBe(true);
+    expect(enrolledDeps.campusAdminMfaRequired).not.toHaveBeenCalled();
   });
 });

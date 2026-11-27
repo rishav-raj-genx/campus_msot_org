@@ -15,9 +15,13 @@ import type { z } from "zod";
  * `@campus-msot/core/authz`'s `action()`.
  */
 export function webAction<TSchema extends z.ZodType, TPolicyContext, TResult>(
-  config: ActionConfig<z.output<TSchema>, TPolicyContext, TResult>,
+  // NoInfer (as in core `action()`): TSchema comes from `zodSchema`, TPolicyContext from `policy`
+  // and TResult from `handler`, never from the audit callbacks.
+  config: ActionConfig<z.output<NoInfer<TSchema>>, TPolicyContext, NoInfer<TResult>>,
   zodSchema: TSchema,
-  handler: (args: ActionHandlerArgs<z.output<TSchema>, TPolicyContext>) => Promise<TResult>,
+  handler: (
+    args: ActionHandlerArgs<z.output<NoInfer<TSchema>>, NoInfer<TPolicyContext>>,
+  ) => Promise<TResult>,
   defaultDeps: ActionRuntimeDeps = {},
 ): (rawInput: unknown, overrideDeps?: ActionRuntimeDeps) => Promise<TResult> {
   const bound = action(config, zodSchema, handler, {
