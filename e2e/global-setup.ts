@@ -6,6 +6,13 @@
 const DEV_URL = `http://localhost:${process.env.E2E_PORT ?? 3100}`;
 const ROUTES = [
   "/",
+  "/login",
+  "/forgot-password",
+  "/reset-password",
+  "/set-password",
+  "/mfa/setup",
+  "/mfa/verify",
+  "/reauth",
   "/dev/components",
   "/dev/shells",
   "/dev/shells/public",

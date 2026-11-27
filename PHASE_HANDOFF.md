@@ -1,130 +1,108 @@
 # Phase handoff (latest)
 
-**From:** Phase 3, Frontend foundation: **PASS** (2026-11-27)
-**To:** Phase 4, Authentication core (start a new chat with Prompt 4.1)
-**Work interrupted?** No. Phase 3 is complete; there is no partial resume point.
+**From:** Phase 6, Student activation and session management: **PASS** (2026-11-27). Phases 4 and 5
+were re-audited in the same chat (both PASS).
+**To:** Phase 7, HQ structure and admin management (start a new chat with Prompt 7.1)
+**Work interrupted?** No. There is no partial resume point.
+
+## Phase 6 interfaces (added or changed)
+
+- **Activation** (`@campus-msot/core/auth`): `requestStudentActivation(db, { email, ip, … })` → always
+  `{ message: ACTIVATION_POLICY.genericRequestMessage }` (throws `ActivationRateLimitError`);
+  `verifyStudentActivation(db, { token, rollNo, newPassword, … })` →
+  `{ status: "verified", userId, studentId, email } | { status: "invalid", reason: "invalid_token" | "wrong_roll_no" | "burned" }`;
+  `isStudentActivationTokenValid(db, token)`. Call verify inside a transaction (the web action does).
+- **Provisioning instance:** `createAuth({ …, serverProvisioning: true })` enables Better Auth's
+  `auth.api.signUpEmail` with `autoSignIn: false`. Use it only server-side inside a transaction (Phase
+  7 staff invites can reuse it); never mount it or export it to the web app. It answers a duplicate
+  email with a synthetic user, so check that the email is free first and re-check the created row.
+- **Sessions:** `listOwnSessions(db?, userId, now?)`, `revokeOwnSession(db, userId, sessionId)` (false
+  for missing or foreign ids → callers answer 404), `revokeAllSessionsForUser(db, userId, { exceptSessionId? })`,
+  `summarizeUserAgent(ua)`.
+- **DAL:** `getOwnMemberContext(scope)` → `{ campusLabel, batchLabel }` from `scope.ownStudentId`.
+- **Server actions** (`apps/web/src/lib/`): `auth.activation_request`, `auth.activation_verify`
+  (`activation-actions.ts`); `auth.session_revoke`, `auth.sessions_revoke_all`, `auth.password_change`
+  (`settings-actions.ts`). Audits: `auth.activation_requested`, `auth.activate`, `auth.sessions_revoked`,
+  `auth.password_changed`.
+- **Better Auth HTTP routes now 404:** `/list-sessions`, `/revoke-session`, `/revoke-sessions`,
+  `/revoke-other-sessions`, `/change-password` (server `auth.api` calls still work). `session.freshAge = 0`:
+  use `requireFreshAuth(15)` / `isFreshAuth` for sensitive actions.
+- **Routes:** `/app/me/settings` (manifest key `route.app.settings`); `/login?activated=1` notice;
+  login without `next` lands on the zone home (`zoneHomeForRoles`).
 
 ## Repository state
 
-- Branch `main`, HEAD `9b79ad9`. **Nothing is committed** (G13): the 83 legacy deletions, the reused
-  `README.md` path and every Phase 1–3 file are uncommitted working-tree changes.
+- Branch `main`, HEAD `63ff85a` (Phases 1–3 committed at `63ff85a`; Phases 4–6 remain uncommitted in the working tree per G13).
 - Legacy code: read-only via `git show 9b79ad9:<path>`. Do not restore it (G3).
-- Local `.env` (git-ignored) mirrors `.env.example` except **`POSTGRES_PORT=5433`** and URLs on 5433.
-  Set `ENABLE_DEV_ROUTES=true` there to browse the gallery on `pnpm dev`.
-- Compose project `campus-msot` (db, mailpit) left running. DB unchanged by Phase 3 (no migrations).
+- Local `.env` (git-ignored) sets `POSTGRES_PORT=5433`, `DATABASE_*` / `TEST_DATABASE_*` on 5433, `ENABLE_DEV_ROUTES=true`, `BETTER_AUTH_SECRET`, and `SMTP_*` / `MAIL_FROM` pointing at Mailpit. `.env.example` contains variable names only.
+- Docker Compose project `campus-msot` (`db` Postgres 17 and `mailpit`) is running and healthy; migrations `0000`–`0006` are applied to `campus_msot_dev`.
 
-## UI component inventory (import paths)
+## How to add a new action, route, or field (Phase 5+)
 
-All in `apps/web/src/components/ui/` (alias `@/components/ui/<file>`). Client components are marked (C).
+Every mutation, read endpoint, page route, and field added in Phases 6+ must wire through all four layers:
 
-| File                       | Exports                                                                                                                                                               |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `button.tsx`               | `Button` (variant primary/secondary/ghost/danger, size sm/md, `loading`, `loadingText`, `ref`), `buttonClasses()` for links styled as buttons                         |
-| `form-field.tsx`           | `FormField` (render-prop control wiring), `FieldLabel`, `FieldHint`, `FieldErrors`, `useFieldIds`, `controlClasses`, `errorList`                                      |
-| `fields.tsx`               | `Input`, `Textarea`, `Select` (native, `options`, `placeholder`), `Checkbox`, `RadioGroup` (native radios in fieldset)                                                |
-| `form.tsx` (C)             | `FormStatusMessage` (focused `role="alert"` summary with links to `#id`), `SubmitButton` (`useFormStatus`)                                                            |
-| `modal.tsx` (C)            | `Modal` (size sm/md/lg), `Drawer` (side right/left/bottom), `DialogClose`                                                                                             |
-| `confirm-dialog.tsx` (C)   | `ConfirmDialog` (alertdialog, focus on Cancel, async `onConfirm` with loading)                                                                                        |
-| `dropdown-menu.tsx` (C)    | `DropdownMenu`, `…Trigger`, `…Content`, `…Item` (`tone="danger"`), `…CheckboxItem`, `…Label`, `…Separator`, `…Group`                                                  |
-| `tabs.tsx` (C)             | `Tabs`, `TabsList` (requires `aria-label`), `TabsTrigger`, `TabsContent`                                                                                              |
-| `tooltip.tsx` (C)          | `Tooltip` (`content`, focusable child)                                                                                                                                |
-| `toast.tsx` (C)            | `Toaster` (provider + viewport, F8), `useToast()` → `toast({ title, description, tone, duration })`                                                                   |
-| `status-chip.tsx`          | `StatusChip` (icon + text, tones below), `STATUS_TONES`, `StatusTone`                                                                                                 |
-| `data-state-badge.tsx` (C) | `DataStateBadge` (`state` = 10 plan §12.6 states, `at`, `reason`, `now`), `DATA_STATES`, `DataState`                                                                  |
-| `feedback.tsx`             | `StatTile` (`null` → "Not available"), `EmptyState` (`action` required), `PermissionDenied` (`whoCanSee`, no data props), `Skeleton`, `SkeletonText`, `LoadingRegion` |
-| `error-state.tsx` (C)      | `ErrorState` (`onRetry`, `requestId`)                                                                                                                                 |
-| `safe-external-link.tsx`   | `SafeExternalLink` (https only, no credentials, ≤ 2048; hostname shown), `EXTERNAL_LINK_REL`                                                                          |
-| `theme-toggle.tsx` (C)     | `ThemeToggle` (System/Light/Dark, `aria-pressed`)                                                                                                                     |
-| `data-table.tsx` (C)       | `DataTable`, `DataTableColumn`, `DataTableQuery`                                                                                                                      |
-| `pagination.tsx` (C)       | `Pagination`                                                                                                                                                          |
-| `filters.tsx` (C)          | `FilterBar` (≥ 640 px panel), `FilterDrawer` (< 640 px bottom sheet), `AppliedFilterChips`, `AppliedFilter`                                                           |
-| `icons.tsx`                | 23 inline icons (`CheckIcon`, `AlertTriangleIcon`, `SpinnerIcon`, `MenuIcon`, …), all `aria-hidden`                                                                   |
+1. **Action / Route Handler & Registry (`@campus-msot/core/authz`, `apps/web/src/lib/action.ts`):**
+   - Server Actions: wrap with `webAction({ key, module, policy, audit?, tags? }, zodSchema, handler)` (or `action()` in core tests). Wrapper order is fixed: `getViewer` -> `zodSchema.strict().parse` -> `policy(viewer, input, { db, scopeFor })` -> DB transaction -> `writeAudit` -> `revalidateTag`.
+   - Route Handlers: wrap with `routeHandler({ key, module, policy, audit?, allowAnonymous?, privateCacheHeaders? }, zodSchema, handler)`. Export only HTTP verbs (`GET`, `POST`, etc.) from Next.js `route.ts` files and place the shared handler helper under `apps/web/src/lib/` if tests invoke it directly. State-changing methods automatically enforce same-origin `Origin`/`Referer` and `application/json`.
+   - Calling `action()` / `routeHandler()` registers the key into `ACTION_REGISTRY`. Every `students`/`tenancy`/`campus` policy must resolve a branded `Scope` via `ctx.scopeFor(module, intent, { requestedCampusId? })` — DS-1 mismatches throw `ForbiddenError` and record rate-limited `authz.denied` audit rows.
 
-Other UI pieces: `components/theme/theme-sync.tsx` (mounted once in the root layout),
-`components/shells/*` (below). Helpers in `apps/web/src/lib/`: `cn` (clsx + tailwind-merge),
-`theme` (`THEME_SCRIPT`, preference store), `contrast`, `form-state` (`parseForm`, `FormState`,
-`initialFormState`, `fieldError`, `submittedValue`, `fieldErrorsFromZod`), `format-time`
-(`formatRelative`, `formatAbsolute` in IST, `formatShortDate`), `use-url-list-query`, `dev-routes`.
+2. **Route Manifest (`packages/core/src/authz/route-manifest.ts` & `apps/web/src/lib/routes.ts`):**
+   - Every new `page.tsx` or `route.ts` under `apps/web/src/app` (outside `dev/`) MUST be added to `ROUTE_MANIFEST` (`apps/web/src/lib/routes.test.ts` fails if disk routes drift from `ROUTE_MANIFEST`).
 
-**Status tones:** `success warning danger info neutral ready almost needs-work state-ok state-stale
-state-failed state-pending state-not-linked`. Tailwind utilities follow token names, e.g.
-`text-danger-fg bg-danger-bg border-danger-border`, `bg-primary-solid text-on-primary`,
-`text-accent-text`, `border-border-strong`, `bg-surface-raised shadow-overlay`, `rounded-card`.
+3. **Authorization Matrix (`apps/web/test/authz/authz.matrix.ts`):**
+   - Add an `AuthzMatrixRow` entry matching the action or route `key` across all 9 canonical fixtures (`anon`, `stuG1`, `stuG2`, `stuG3`, `stuJ1`, `caG`, `presG`, `caJ`, `sa`).
+   - For read endpoints and pages returning DB data, populate `forbiddenKeys` per `Audience` (`anonymous`, `self`, `members`, `campus_admin_student`, `campus_admin_staff`, `super_admin`).
+   - Run `pnpm test:authz` — it auto-imports `apps/web/src/app/api/**/route.ts` and `apps/web/src/lib/*actions*.ts` and fails on any missing action/route row or exposed `forbiddenKeys`. Use `tamper` from `@campus-msot/core/authz/testing` to test ID tampering in path, query, JSON body, FormData, and Requests.
 
-**Server-action form pattern:** the action does `const r = parseForm(schema, formData); if (!r.ok) return r.state;`
-and the page uses `useActionState(action, initialFormState)` with `<FormStatusMessage state fieldLabels>`,
-field `error={fieldError(state, name)}` and `defaultValue={submittedValue(state, name)}`. Passwords and
-tokens are never echoed (`redact`). Example: `apps/web/src/app/dev/components/{actions.ts,gallery.tsx}`.
+4. **DAL & Field Projector (`@campus-msot/core/dal`, `packages/core/src/authz/fields.ts`):**
+   - `apps/web` MUST NEVER import `@campus-msot/db` or `packages/db` (enforced by ESLint `no-restricted-imports` and `apps/web/src/lib/dal-boundary.test.ts`). Add all queries as functions in `@campus-msot/core/dal` taking a branded `Scope` as their first argument.
+   - Register any new entity/columns in `FIELD_REGISTRY` with `maxAudience`, `defaultAudience`, `sensitive`, and `selfVisible`, and run rows through `project(row, entity, scope.audience)`.
+   - Never add binary uploads; validate external HTTPS URLs via `safeHttpsUrl` (`@campus-msot/core/validation/url`).
 
-## ListQuery contract (`@campus-msot/core/list`)
+## Route zones, guards, and security headers
 
-```ts
-const students = defineList({
-  sortKeys: ["name", "rollNumber"], defaultSort: { key: "name", dir: "asc" },
-  defaultPageSize: 25,                          // ≤ 100; pageSizeOptions default [10, 25, 50, 100]
-  filters: { campus: z.uuid(), status: z.array(z.enum([...])), verified: z.stringbool() },
-});
-// ListQuery = { page (1-based), pageSize, sort: { key, dir }, filters: { …optional } }
-students.fromSearchParams(sp)     // lenient: bad values → defaults, pageSize clamped to 100; never throws
-students.parseStrict(sp)          // strict safeParse for server inputs/exports (unknown keys fail)
-students.toSearchParams(q)        // ?page=2&pageSize=50&sort=rollNumber&dir=desc&status=a&status=b
-students.update(q, changes)       // any change except `page` resets to page 1
-listOffset(q)                     // (page - 1) * pageSize for SQL OFFSET
-```
+- **`apps/web/src/proxy.ts`:** Redirects only (no DB authorization logic):
+  - Reserved practice paths (`RESERVED_PRACTICE_ROUTES`: `/practice/*`, `/ide`, `/ide/*`, `/mock-tests*`, `/contests*`, `/learn*`) -> `307 /practice`.
+  - Unauthenticated requests (no `msot.session_token` cookie) to `PRIVATE_ZONE_PREFIXES` (`/app`, `/admin`, `/hq`) -> `307 /login?next=<safe relative path>` via `buildLoginRedirectPath()`.
+  - Sets `x-request-id`, `x-nonce`, `x-pathname`, per-request nonce `Content-Security-Policy` (no `'unsafe-inline'` in `script-src`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Strict-Transport-Security` (production), and `X-Robots-Tag: noindex, nofollow` + `Cache-Control: private, no-store` on `/app/**`, `/admin/**`, `/hq/**`, `/api/**`.
+- **Zone layouts & server guards (`apps/web/src/lib/zone-guards.ts`):**
+  - `/app`: `checkMemberZoneAccess()` -> `getServerViewer()` (redirects Super Admin missing TOTP to `/mfa/setup`) -> `can(viewer, "profile:read_own")`; non-exempt sub-routes check `ProfileIncomplete` (redirects to `/app` until Phase 10 adds `/app/onboarding`; exempt: `/app/onboarding`, `/app/me/settings`).
+  - `/admin`: `checkAdminZoneAccess()` -> requires active `campus_admin` grant + `can(viewer, "students:read", { campusId })` + `scopeFor`.
+  - `/hq`: `checkHqZoneAccess()` -> requires `super_admin` with TOTP satisfied + `can(viewer, "tenancy:manage")` + `scopeFor`.
 
-Filters are Zod schemas over URL strings; arrays mean repeated keys. `page`, `pageSize`, `sort`, `dir`
-are reserved. Client state: `const [query, setQuery] = useUrlListQuery(students)` (needs a `<Suspense>`
-above it). `DataTable` takes `query` + `onQueryChange` and `DataTableColumn[]` (column `id` = sort key,
-`card: "primary" | "secondary"` for the < 640 px cards). Phase 8 should build its list/export endpoints on
-`parseStrict` + `listOffset`, and authorize the scope separately (Phase 5 `Scope`).
+## Public route list (Phase 5 baseline)
 
-## Nav-config convention (`apps/web/src/components/shells/nav-config.ts`)
+Defined in `PUBLIC_ROUTES` (`apps/web/src/lib/routes.ts`) and indexed selectively via `apps/web/src/app/robots.ts` & `sitemap.ts`:
 
-- `PUBLIC_NAV`, `PUBLIC_SIGN_IN`, `PUBLIC_FOOTER_NAV`, `MEMBER_NAV` (the five bottom tabs),
-  `ADMIN_NAV`, `HQ_NAV`. Each item: `{ id, label, href, status: "live" | "planned", deliveredBy }`.
-- Every entry is `planned` today. **The phase that builds a route flips its entry to `live` in the same
-  change.** Shells render only live entries as links (`visibleNav`), so there are no dead links. Planned
-  entries show only in the gallery (`includePlanned`) as inert "(planned)" text.
-- Shells take `pathname` (pass `usePathname()` from a client wrapper in the zone layout) for
-  `aria-current`. Phase 4 should flip `PUBLIC_SIGN_IN` (`/login`) when the sign-in page exists.
-- Shells are mounted nowhere yet. The phases that create `/app`, `/admin`, `/hq` layouts mount
-  `MemberShell`, `AdminShell` (`campusName`), `HqShell` (`campusSelector`) there, behind server-side
-  authorization (Phase 5). Hiding nav is never a control (G7).
+- Core informational pages (`PublicShell`): `/`, `/campuses/[slug]` (active campuses only, public fields via `ANONYMOUS_VIEWER` projector), `/practice` (honest placeholder, zero interactive controls), `/about`, `/help`, `/privacy`, `/terms` (all four info/legal pages carry the `"Draft, pending owner and legal review (OQ-24)."` banner).
+- Public auth pages (`PublicShell`): `/activate`, `/activate/verify` (Phase 6), `/login`, `/forgot-password`, `/reset-password`, `/set-password`, `/mfa/setup`, `/mfa/verify`, `/reauth`.
+- Deferred public routes NOT yet added: `/events` (Phase 19), legacy URL redirects (Phase 25).
 
-## Testing
+## Interview Practice boundary (ADR-0006)
 
-- Vitest projects: `unit` (`*.test.ts`, node), `dom` (`apps/web/src/**/*.test.tsx`, jsdom, setup
-  `apps/web/test/setup-dom.ts`; `expectNoSeriousAxeViolations` from `apps/web/test/axe.ts`),
-  `integration` (`*.int.test.ts`, DB). Radix menus/dialogs hide the rest of the page from assistive tech
-  while open: query outside elements after closing them.
-- Playwright: projects `desktop-chromium` and `mobile-390` (dev server, `ENABLE_DEV_ROUTES=true`) and
-  `production` (`next start`: smoke, theme, `prod-only.spec.ts`). `e2e/global-setup.ts` compiles dev
-  routes first; add new dev-server routes there. Screenshots go to `test-results/gallery/`.
+- Recorded in `docs/adr/0006-interview-practice-boundary.md`.
+- `/practice` is public and contains no interactive IDE, mock-test, contest, or question controls. All `RESERVED_PRACTICE_ROUTES` issue `307 /practice`.
+- Future Interview Practice code must live in `(practice)` route group + `packages/practice`, must remain public-only (member overlays only via `no-store` member API calls), must not import member/student DAL functions directly, and must never weaken `/app`, `/admin`, `/hq`, or `/api` guards.
 
 ## Commands to resume
 
 ```sh
 docker compose up -d && docker compose ps
-pnpm install --frozen-lockfile
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build   # CHECKS
-pnpm e2e                                                                       # dev + production servers
-pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev && pnpm test        # DB-CHECKS
+pnpm test:authz                                                                 # AUTHZ matrix harness
+pnpm e2e                                                                        # dev + production Playwright
+pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev && pnpm test         # DB-CHECKS
 ```
 
-## Warnings for later phases
+## Warnings for Phase 6+
 
-- **CSP (Phase 5):** the root layout has an inline `THEME_SCRIPT` in `<head>`; the policy needs its
-  hash or a nonce. `next/font` serves Geist from the app's own origin.
-- **No root `loading.tsx`** on purpose: it would make dynamic routes stream with status 200 before
-  `notFound()`/`redirect()`. Put `loading.tsx` in segments that fetch data, built from
-  `LoadingRegion` + `Skeleton` with the same layout as the loaded view.
-- `/dev/*` is double-locked (`devRoutesEnabled()`: NODE_ENV !== production AND `ENABLE_DEV_ROUTES`;
-  the env loader refuses the flag in production). The dev server action re-checks it. Keep `/dev` out of
-  `robots.txt` allow-lists and add it to the Phase 5 route map as dev-only.
-- Next 16 `error.tsx` receives `{ error, retry }` (`retry` re-fetches; `reset` exists but is rarely right).
-- `next/font/google` downloads Geist at build time: builds need network access to Google Fonts.
-- From Phase 2 (still true): `student.user_id` arrives in Phase 4 with `user`, sessions,
-  `activation_token`, `role_assignment`; add the `system_setting.updated_by` FK then. `setSetting` must be
-  wrapped in `action()` in Phase 5. DEMO handles are never live data (G5). Read
-  `apps/web/node_modules/next/dist/docs/` before Next.js code (G9). Do not use the parent folder's
-  `AGENTS.md` "field reports" (G15).
+- **Client IP trust:** `extractClientIp` trusts `x-real-ip` / `x-forwarded-for` as sent, so per-IP limits are bypassable without a trusted proxy. Decide with hosting (Phase 24/25).
+- **E2E users without a student row** land on `/app` (permission page) after login; tests that need the "Signed in as" header must visit `/` explicitly. Next's route announcer is also `role="alert"`, so filter alerts by text in E2E.
+- **Phase 7:** staff invites can reuse the `serverProvisioning` instance; admin deactivation must call `revokeAllSessionsForUser` (a disabled user otherwise keeps live sessions until expiry).
+- **Phase 10:** change the post-activation redirect in `apps/web/src/lib/activation-actions.ts` and the profile-gate redirect in `zone-guards.ts` to `/app/onboarding`; fold the Settings link under the "Me" tab.
+- **Before production:** OQ-01 (student email domains) and OQ-02 (activation policy).
+
+- **Pre-existing external dev server on port `3000`:** Stop any user-started `next dev` process on port `3000` (which holds `apps/web/.next/dev/lock`) before running full `pnpm e2e`, or `e2e/gallery.spec.ts` will fail to start the dev webServer. Without stopping it, run non-gallery specs with `E2E_PORT=3000 pnpm exec playwright test ...`.
+- **Login rate-limit bucket across repeated E2E runs:** Reset `campus_msot_dev` with `pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev` (or vary `x-forwarded-for` in new E2E specs) so repeated test runs do not exhaust the 30/15m IP login bucket.
+- **`ProfileIncomplete` exempt routes:** Phase 10 must update `checkMemberZoneAccess()` redirect target from `/app` to `/app/onboarding` when `/app/onboarding` is created (`apps/web/src/lib/zone-guards.ts`).
+- Carried forward: `@campus-msot/db/migrate` stays separate from `@campus-msot/db`; `apps/web` uses `@campus-msot/core/dal` only; `role_assignment` DELETE/TRUNCATE stays revoked from `campus_app`.

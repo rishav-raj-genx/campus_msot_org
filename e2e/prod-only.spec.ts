@@ -24,11 +24,16 @@ test.describe("production build", () => {
     await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
   });
 
-  test("no shell is mounted on the zone roots yet", async ({ page }) => {
+  test("anonymous private-zone requests redirect to login with HSTS and strict CSP", async ({
+    request,
+  }) => {
     for (const path of ["/app", "/admin", "/hq"]) {
-      const response = await page.goto(path);
-      expect(response?.status(), path).toBe(404);
-      await expect(page.getByRole("link", { name: "Skip to main content" })).toHaveCount(0);
+      const response = await request.get(path, { maxRedirects: 0 });
+      expect(response.status(), path).toBe(307);
+      expect(response.headers()["location"]).toContain(`/login?next=${encodeURIComponent(path)}`);
+      expect(response.headers()["strict-transport-security"]).toContain("max-age=63072000");
+      expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
+      expect(response.headers()["cache-control"]).toBe("private, no-store");
     }
   });
 });

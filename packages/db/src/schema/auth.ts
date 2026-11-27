@@ -61,6 +61,8 @@ export const session = pgTable(
      * the request path (Phase 5 `getViewer`) and used for the admin idle limit (2 h).
      */
     lastActiveAt: timestamptz("last_active_at").notNull().defaultNow(),
+    /** Last password/TOTP re-authentication time for sensitive actions (plan.md §10.1 item 3). */
+    reauthAt: timestamptz("reauth_at"),
     ...timestamps(),
   },
   (t) => [
@@ -136,9 +138,6 @@ export const twoFactor = pgTable(
   },
   (t) => [
     unique("two_factor_user_id_key").on(t.userId),
-    check(
-      "two_factor_failed_verification_count_check",
-      sql`${t.failedVerificationCount} >= 0`,
-    ),
+    check("two_factor_failed_verification_count_check", sql`${t.failedVerificationCount} >= 0`),
   ],
 );

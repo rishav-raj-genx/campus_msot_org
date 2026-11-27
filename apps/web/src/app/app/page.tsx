@@ -1,0 +1,71 @@
+import Link from "next/link";
+
+import { scopeFor } from "@campus-msot/core/authz";
+import { getOwnMemberContext } from "@campus-msot/core/dal";
+
+import { StatusChip } from "@/components/ui/status-chip";
+import { checkMemberZoneAccess } from "@/lib/zone-guards";
+
+export const metadata = {
+  title: "Member Portal",
+};
+
+/** Modules that exist today. Later phases add entries here as they ship (no dead links). */
+const AVAILABLE_MODULES = [
+  {
+    href: "/app/me/settings",
+    title: "Settings",
+    description: "See where you are signed in, sign out other devices, and change your password.",
+  },
+] as const;
+
+export default async function MemberHomePage() {
+  const access = await checkMemberZoneAccess();
+  if (!access.allowed) return null;
+
+  const { viewer } = access.data;
+  const student = viewer.student;
+  const scope = await scopeFor(viewer, "profile", "read");
+  const context = await getOwnMemberContext(scope);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm text-text-muted">Member Portal</p>
+          <h1 className="text-2xl font-semibold">Welcome, {viewer.name}</h1>
+          <p className="text-sm text-text-muted" data-testid="member-context">
+            {context.campusLabel}
+            {context.batchLabel ? ` · ${context.batchLabel}` : " · No active batch"}
+          </p>
+        </div>
+        <StatusChip tone={student?.profileComplete ? "success" : "info"}>
+          {student?.profileComplete ? "Profile complete" : "Profile not completed yet"}
+        </StatusChip>
+      </div>
+
+      <section aria-labelledby="modules-heading" className="flex flex-col gap-3">
+        <h2 id="modules-heading" className="text-xl font-semibold">
+          Available now
+        </h2>
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {AVAILABLE_MODULES.map((module) => (
+            <li key={module.href}>
+              <Link
+                href={module.href}
+                className="flex h-full flex-col gap-1 rounded-card border border-border-subtle bg-card-bg p-4 hover:border-border-strong"
+              >
+                <span className="font-semibold">{module.title}</span>
+                <span className="text-sm text-text-muted">{module.description}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <p className="text-sm text-text-muted">
+          Your profile, programming leaderboards, open-source tracking, opportunities and readiness
+          are being built and will appear here when they are ready.
+        </p>
+      </section>
+    </div>
+  );
+}

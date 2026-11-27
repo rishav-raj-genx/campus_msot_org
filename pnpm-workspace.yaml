@@ -10,3 +10,8 @@ allowBuilds:
   # Postinstall only verifies that the platform binary matches the JS package version.
   # Used by tsx (worker dev) and the worker production bundle.
   esbuild: true
+
+# Note (Phase 4): @campus-msot/db lists `kysely` only to align peer resolution. better-auth depends
+# on kysely, and drizzle-orm has kysely as an OPTIONAL peer, so packages that see kysely get a
+# separate drizzle-orm instance whose types do not match @campus-msot/db's. Listing it in db makes
+# every workspace package resolve the same drizzle-orm. Keep its version in step with better-auth's.

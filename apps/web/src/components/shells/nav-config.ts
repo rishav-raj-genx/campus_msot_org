@@ -25,8 +25,8 @@ export const PUBLIC_NAV: readonly NavItem[] = [
     id: "practice",
     label: "Practice",
     href: "/practice",
-    status: "planned",
-    deliveredBy: "Interview Practice (deferred, prompts.md §12)",
+    status: "live",
+    deliveredBy: "Phase 5 (placeholder; full module deferred, prompts.md §12)",
   },
   { id: "events", label: "Events", href: "/events", status: "planned", deliveredBy: "Phase 19" },
 ];
@@ -36,19 +36,26 @@ export const PUBLIC_SIGN_IN: NavItem = {
   id: "sign-in",
   label: "Student Sign In",
   href: "/login",
-  status: "planned",
+  status: "live",
   deliveredBy: "Phase 4",
 };
 
 export const PUBLIC_FOOTER_NAV: readonly NavItem[] = [
-  { id: "about", label: "About", href: "/about", status: "planned", deliveredBy: "Phase 5" },
-  { id: "privacy", label: "Privacy", href: "/privacy", status: "planned", deliveredBy: "Phase 5" },
-  { id: "terms", label: "Terms", href: "/terms", status: "planned", deliveredBy: "Phase 5" },
+  { id: "about", label: "About", href: "/about", status: "live", deliveredBy: "Phase 5" },
+  { id: "help", label: "Help", href: "/help", status: "live", deliveredBy: "Phase 5" },
+  { id: "privacy", label: "Privacy", href: "/privacy", status: "live", deliveredBy: "Phase 5" },
+  { id: "terms", label: "Terms", href: "/terms", status: "live", deliveredBy: "Phase 5" },
 ];
 
 /** Student portal; on mobile these five are the bottom tab bar (plan.md §15.2). */
 export const MEMBER_NAV: readonly NavItem[] = [
-  { id: "overview", label: "Overview", href: "/app", status: "planned", deliveredBy: "Phase 17" },
+  {
+    id: "overview",
+    label: "Overview",
+    href: "/app",
+    status: "live",
+    deliveredBy: "Phase 6 (member home; dashboard content Phase 17)",
+  },
   {
     id: "programming",
     label: "Programming",
@@ -130,7 +137,13 @@ export const HQ_NAV: readonly NavItem[] = [
     status: "planned",
     deliveredBy: "Phase 7",
   },
-  { id: "audit", label: "Audit log", href: "/hq/audit", status: "planned", deliveredBy: "Phase 5" },
+  {
+    id: "audit",
+    label: "Audit log",
+    href: "/hq/audit",
+    status: "planned",
+    deliveredBy: "Phase 21",
+  },
 ];
 
 /** Entries a shell should render: live ones, plus planned ones only when asked (dev gallery). */

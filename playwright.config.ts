@@ -56,7 +56,7 @@ export default defineConfig({
     {
       command: `pnpm -F web dev --port ${DEV_PORT}`,
       url: `${devURL}/api/health`,
-      env: { ENABLE_DEV_ROUTES: "true" },
+      env: { ENABLE_DEV_ROUTES: "true", APP_BASE_URL: devURL },
       reuseExistingServer: !isCI,
       timeout: 120_000,
     },
@@ -66,7 +66,7 @@ export default defineConfig({
         : `pnpm -F web build && pnpm -F web start --port ${PROD_PORT}`,
       url: `${prodURL}/api/health`,
       // The env loader refuses ENABLE_DEV_ROUTES=true in production, so it is pinned off here.
-      env: { ENABLE_DEV_ROUTES: "false" },
+      env: { ENABLE_DEV_ROUTES: "false", APP_BASE_URL: prodURL },
       reuseExistingServer: !isCI,
       timeout: 240_000,
     },

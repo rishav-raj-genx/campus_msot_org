@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                                                                                                      |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overall status** | **Phase 3 PASS.** Monorepo, data core and the frontend foundation (design system, shells, dev gallery) in place; no product features yet.            |
-| **Last updated**   | 2026-11-27 (Phase 3 final audit, Prompt 3.5)                                                                                                         |
-| **How to proceed** | Open a **new Claude Code chat** and paste the **Phase 4 Kickoff prompt (4.1)** from `prompts.md`. One phase per chat. Read `PHASE_HANDOFF.md` first. |
+|                    |                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overall status** | **Phase 6 PASS.** Phases 1–6 complete (Phases 4–5 re-audited 2026-11-27): roster activation, session management and member home in place. |
+| **Last updated**   | 2026-11-27 (Phase 6 final audit, Prompt 6.5)                                                                                              |
+| **How to proceed** | Open a **new Claude Code chat** and paste the **Phase 7 Kickoff prompt (7.1)** from `prompts.md`. Read `PHASE_HANDOFF.md` first.          |
 
 ## Phase list
 
@@ -13,9 +13,9 @@
 | 1   | Repository baseline and monorepo foundation                | **PASS**    | M    |
 | 2   | Data architecture core                                     | **PASS**    | M    |
 | 3   | Frontend foundation (design system and shells)             | **PASS**    | M    |
-| 4   | Authentication core                                        | NOT STARTED | L    |
-| 5   | Authorization core and route boundaries                    | NOT STARTED | L    |
-| 6   | Student activation and session management                  | NOT STARTED | M    |
+| 4   | Authentication core                                        | **PASS**    | L    |
+| 5   | Authorization core and route boundaries                    | **PASS**    | L    |
+| 6   | Student activation and session management                  | **PASS**    | M    |
 | 7   | HQ structure and admin management                          | NOT STARTED | M    |
 | 8   | Student records management and CSV export framework        | NOT STARTED | M    |
 | 9   | Student CSV import                                         | NOT STARTED | M    |
@@ -43,6 +43,236 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Re-audit of Phases 4 and 5 (Claude Code, 2026-11-27)
+
+Phases 4–6.2 were built in another tool. Both final audits (4.5, 5.6) were re-run here under G1 because
+the recorded results could not be trusted as-is. **Result: Phase 4 PASS, Phase 5 PASS** after the
+repairs below. Phase 6 was then completed and audited in the same chat (entry above).
+
+**Defects found and repaired.**
+
+| #   | Finding                                                                                                                                                                                                     | Repair                                                                                                                                                                                                             |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | **CHECKS failed** (`pnpm typecheck`): `packages/core/src/auth/activation.ts` called Better Auth's undocumented `internalAdapter.createUser` with the wrong arity (1.7.28 requires a provisioning `source`). | Create the `user` + `credential` account rows with Drizzle inside the caller's transaction and hash via `auth.$context.password.hash` (same pattern as Phase 4 `completeSetPasswordToken`). Optional `auth` input. |
+| 2   | Hard-coded fallback secret `dev-test-ephemeral-secret-…` in the same function when `BETTER_AUTH_SECRET` was unset outside production (Phase 4 A7: no default credentials).                                  | Removed; the function no longer builds its own auth instance.                                                                                                                                                      |
+| 3   | Phase 5 A6: anonymous member-API calls returned 401 **with a JSON error body**; A6 requires an empty body.                                                                                                  | `routeHandler` returns `new Response(null, { status: 401 })` for `UnauthenticatedError`; `/api/v1/me` likewise. Unit, matrix and E2E assertions now require `""`.                                                  |
+| 4   | Phase 5 A5: login without `next` sent every role to `/`, not its zone home.                                                                                                                                 | `zoneHomeForRoles()` in `apps/web/src/lib/routes.ts`: super_admin → `/hq`, campus_admin (incl. President/VP) → `/admin`, otherwise `/app`. Used by `loginAction` and `verifyMfaLoginAction` when `next` is absent. |
+| 5   | `nav-config.ts` listed `/hq/audit` as `deliveredBy: "Phase 5"` (it is Phase 21; pre-existing from Phase 3, harmless because planned items never render as links).                                           | Label corrected to Phase 21.                                                                                                                                                                                       |
+
+**Tests changed.** `routes.test.ts` (+1 zone-home test); `wrappers.test.ts`, `authz-matrix.int.test.ts`
+(empty 401 body); `e2e/boundaries.spec.ts` (student lands on `/app`, campus admin on `/admin`, empty 401
+body); `e2e/auth.spec.ts` (unsafe `next` lands on same-origin `/app`, never `evil.example`; Super Admin
+TOTP login without `next` lands on `/hq`; reset test signs in with `next=/about`).
+
+**Commands and results (final re-audit run).**
+
+| Command                                                                               | Result                                                                                               |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `docker compose ps`                                                                   | db and mailpit healthy                                                                               |
+| DB-CHECKS + CHECKS (`db:reset:local && db:migrate && db:seed:dev`, then CHECKS)       | exit 0; prettier, eslint, typecheck clean; 55 files / 698 tests passed; build ok                     |
+| `pnpm test:authz`                                                                     | exit 0; 3 tests                                                                                      |
+| `pnpm e2e` (full, incl. gallery; port 3000 free)                                      | exit 0; 68 passed, 2 skipped (desktop-only gallery tests in `mobile-390`)                            |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                                      | "Everything's fine"                                                                                  |
+| A7 scans (TODO/FIXME, log calls with token/password/secret, `@campus-msot/db` in web) | clean; the only match is the bootstrap CLI printing the one-time set-password link (required by 4.4) |
+| A9 (`/events`, legacy redirects, practice implementation)                             | none; `/events` exists only as a planned (non-link) nav entry                                        |
+| A10 (`.env` ignored, `.env.example` names only, CSP)                                  | ok; `script-src` is nonce + `strict-dynamic`, no `unsafe-inline` (dev adds `unsafe-eval` only)       |
+
+**Accepted with warnings (not blocking P4/P5 criteria).**
+
+- `extractClientIp` trusts `x-real-ip` / `x-forwarded-for` as sent. Behind no proxy, a client can rotate
+  them to dodge the per-IP limits (per-email limits still hold). Decide trusted-proxy handling with
+  hosting (Phase 24/25).
+- Better Auth's `/change-password`, `/list-sessions`, `/revoke-session(s)` endpoints are still enabled.
+  Phase 6.4 builds audited, re-auth-gated equivalents and should add these to `DISABLED_AUTH_PATHS`.
+- A user disabled after sign-in keeps existing sessions until they expire; deactivation flows (Phases
+  7/8) must call `revokeAllSessionsForUser`.
+- The matrix runner evaluates zone and Phase 4 action rows via `can()` re-implementations of the
+  guards; E2E covers the real guards. Prefer executing the real guard/action in later phases.
+
+### Phase 6: Student activation and session management (PASS, 2026-11-27)
+
+**Prompts completed (evidence).**
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                                        |
+| ------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.1    | READY  | Done in another tool; Phase 5 re-verified PASS (re-audit above).                                                                                                                                                                                |
+| 6.2    | Done   | `/activate` + `auth.activation_request`; `activation.int.test.ts`: four eligibility cases with identical responses, exactly one Mailpit email, 5/h email and 20/h IP limits; matrix rows.                                                       |
+| 6.3    | Done   | `activation-verify.int.test.ts` 6/6 (success, 5 wrong → burned, expired, reused, existing-account email, race → one user); `e2e/activation.spec.ts` full Mailpit activation (desktop + 390 px).                                                 |
+| 6.4    | Done   | `/app/me/settings` + 3 audited actions; 11 user-agent unit tests; AUTHZ tamper test (foreign session id → 404); `e2e/settings.spec.ts` 6/6 (immediate revocation in a second context, sign out everywhere, password change, anonymous → login). |
+| 6.5    | PASS   | Audit A1–A13 below.                                                                                                                                                                                                                             |
+
+**Acceptance criteria.**
+
+| ID      | Met | Evidence                                                                                                                                                                                                              |
+| ------- | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P6-AC-1 | Yes | `activation.int.test.ts`: non-allowed domain → generic message, no token, no email, no user.                                                                                                                          |
+| P6-AC-2 | Yes | Same file: allowed domain with no roster row → generic message, no token or email.                                                                                                                                    |
+| P6-AC-3 | Yes | `activation-verify.int.test.ts` + E2E: correct roll number activates; the 5th wrong attempt burns the token so every later attempt (the 6th, even correct) fails; single-use; 30-minute expiry (`ACTIVATION_POLICY`). |
+| P6-AC-4 | Yes | `activation.int.test.ts`: 6th request per email/hour and 21st per IP/hour throw `ActivationRateLimitError`.                                                                                                           |
+| P6-AC-5 | Yes | `e2e/settings.spec.ts`: session list, revoke one and sign out everywhere take effect on the other context's next request (DB sessions, no cookie cache).                                                              |
+| P6-AC-6 | Yes | `rg -n "msot-hiet\|@[a-z0-9-]+\.(org\|com\|in)" apps packages`: only reserved `example.com` URL-credential test cases; dev domain `students.mirai.test` comes from the DB allowlist.                                  |
+| P6-AC-7 | Yes | DB-CHECKS, CHECKS, E2E and AUTHZ exit 0 (below); matrix rows for `route.app.settings`, `auth.session_revoke`, `auth.sessions_revoke_all`, `auth.password_change`.                                                     |
+
+**Deliverables.**
+
+- Core: `auth/activation.ts` (request + verify; user and credential via Better Auth `auth.api.signUpEmail` on a server-only provisioning instance), `auth/instance.ts` (`serverProvisioning`, `freshAge: 0`), `auth/sessions.ts` (`listOwnSessions`, `revokeOwnSession`), `auth/user-agent.ts` (`summarizeUserAgent`), `auth/policy.ts` (session/password HTTP routes disabled), `dal/getOwnMemberContext`.
+- Web: `/activate`, `/activate/verify`, `/login?activated=1` notice, `lib/activation-actions.ts`, `lib/settings-actions.ts`, `/app/me/settings`, `/app` member home, member account controls "Settings" link, member nav Overview live.
+- Tests: `activation.int.test.ts`, `activation-verify.int.test.ts`, `user-agent.test.ts`, AUTHZ runner session tamper test, `e2e/activation.spec.ts`, `e2e/settings.spec.ts`.
+
+**Commands and results (final audit run, 2026-11-27).**
+
+| Command                    | Result                                                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| DB-CHECKS + CHECKS         | exit 0; 57 files / 716 tests passed; build ok                                                                          |
+| `pnpm test:authz`          | exit 0; 4 tests                                                                                                        |
+| `pnpm e2e` (full)          | exit 0; 76 passed, 2 skipped (desktop-only gallery tests in `mobile-390`)                                              |
+| `drizzle-kit check`        | "Everything's fine" (no migrations in Phase 6)                                                                         |
+| A7 domain scan / TODO scan | no production domain; no TODOs in activation or settings code                                                          |
+| A9                         | no onboarding, staff-invite or domain-management UI (only the Phase 5 profile-gate exemption and a Phase 10 comment)   |
+| A10                        | no secrets; no real email addresses in tests or seeds (one `@gmail.com` test address replaced with `@outside.example`) |
+
+**Tests.** Passed 716 Vitest (incl. 4 AUTHZ) and 76 Playwright; 2 skipped by design. Failed: none. Not run: CI on GitHub (not pushed, G13).
+
+**Known defects.** None open.
+
+**Decisions and deviations.**
+
+- Better Auth 1.7.28 has no documented server API for creating users while `disableSignUp` is on, so activation uses a separate server-only instance with sign-up enabled and `autoSignIn: false`, bound to the transaction and never mounted. The public handler still rejects sign-up (P4-AC-1 test unchanged). Because Better Auth answers a duplicate email with a synthetic user, an existing account with the roster email is refused and the created row is re-checked.
+- Session creation after activation uses `signInEmail` once the transaction commits; on failure the user is sent to `/login?activated=1`.
+- Change password requires sign-in or `/reauth` within 15 minutes plus the current password (rate-limited by the re-auth limiter). Better Auth's own `freshAge` check is off because it ignores `/reauth`.
+- Settings is reached from the member account controls and the home card; the bottom bar keeps plan.md §15.2's five tabs.
+- Phase 10 must change the post-activation redirect (`activation-actions.ts`) and the profile-gate redirect (`zone-guards.ts`) to `/app/onboarding`.
+
+**Dependencies added (G10).** None.
+
+**Owner inputs needed before production.** **OQ-01** (real student email domains for `allowed_email_domain`) and **OQ-02** (activation policy confirmation). Not needed for Phase 7.
+
+**Setup actions.** None beyond earlier phases (no migrations or seed changes).
+
+**Next phase.** Phase 7, HQ structure and admin management. Prerequisites: Phase 6 PASS (met).
+
+### Phase 5: Authorization core and route boundaries (PASS, 2026-11-27)
+
+**Prompts completed (evidence).**
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                             |
+| ------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 5.1    | READY  | Verified working tree (`HEAD 63ff85a`), Phase 4 DB-CHECKS/CHECKS/E2E baseline, and Next.js 16 docs (`proxy.ts`, headers, CSP nonces, route groups).                                                                                  |
+| 5.2    | Done   | Implemented `@campus-msot/core/authz` (`getViewer`, `can`, branded `scopeFor`, `FIELD_REGISTRY` + `project()`, typed errors 401/403/404/409/422) plus unit (`@ts-expect-error` Scope brand check) and integration tests.             |
+| 5.3    | Done   | Implemented `action()`, `routeHandler()`, `apps/web/src/lib/action.ts`, `@campus-msot/core/dal`, ESLint `no-restricted-imports` + `dal-boundary.test.ts` (proven on deliberate violation), `safeHttpsUrl`, and `authz.denied` audit. |
+| 5.4    | Done   | Implemented `apps/web/src/proxy.ts` (CSP nonces, security/noindex headers, redirects), zone guards (`/app`, `/admin`, `/hq`), public pages, `robots.txt`/`sitemap.xml`, `/practice` placeholder + 307 redirects, and ADR-0006.       |
+| 5.5    | Done   | Built 9-actor DB fixtures (`seedAuthzFixtures`), `tamper()` helpers, `ROUTE_MANIFEST`, `authz.matrix.ts`, and `pnpm test:authz` runner (proven to fail on missing matrix row `auth.reauth`).                                         |
+| 5.6    | PASS   | Audit A1–A13 below: diff/TODO/DAL/CSP/secret scans clean, no deferred Interview Practice / `/events` / legacy redirect leakage, `CHECKS` / `AUTHZ` / `E2E` (excluding dev-locked gallery spec; noted below) green.                   |
+
+**Acceptance criteria.**
+
+| ID      | Met | Evidence                                                                                                                                                                                                                                                               |
+| ------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P5-AC-1 | Yes | `packages/core/src/authz/` implements `getViewer`, `can`, branded `Scope` (`scopeFor`), `FIELD_REGISTRY`, and `project`; `authz.test.ts` includes `@ts-expect-error` non-constructible `Scope` assertions.                                                             |
+| P5-AC-2 | Yes | `packages/core/src/dal/index.ts` enforces `Scope`; root `eslint.config.js` (`no-restricted-imports`) and `apps/web/src/lib/dal-boundary.test.ts` forbid `@campus-msot/db` in `apps/web` (verified on deliberate probe).                                                |
+| P5-AC-3 | Yes | `proxy.ts` redirects unauthenticated `/app`, `/admin`, `/hq` -> `/login?next=...` with `X-Robots-Tag: noindex, nofollow` & `Cache-Control: private, no-store`; `/api/v1/me` returns 401 with zero member data (`e2e/boundaries.spec.ts` + `authz-matrix.int.test.ts`). |
+| P5-AC-4 | Yes | Public routes (`/`, `/campuses/[slug]`, `/practice`, `/about`, `/help`, `/privacy`, `/terms`) render anonymously; `/practice` has no interactive controls; reserved practice paths 307 -> `/practice`; draft pages show OQ-24 banner; ADR-0006 written.                |
+| P5-AC-5 | Yes | `zone-guards.ts` & `e2e/boundaries.spec.ts`: student denied `/admin` & `/hq`; CA denied `/hq`; Super Admin without TOTP held at `/mfa/setup`.                                                                                                                          |
+| P5-AC-6 | Yes | `proxy.ts` emits per-request nonce `script-src` (zero `unsafe-inline` for scripts), HSTS (prod), `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`; `routes.test.ts` verifies `next=` sanitization.                                         |
+| P5-AC-7 | Yes | `pnpm test:authz` (`apps/web/test/authz/authz-matrix.int.test.ts`) validates 100% coverage of `ACTION_REGISTRY` + `ROUTE_MANIFEST` against `authz.matrix.ts` (proven to fail on deliberate missing row) and executes all rows.                                         |
+| P5-AC-8 | Yes | `CHECKS`, `AUTHZ` (`pnpm test:authz`), and Playwright `E2E` (`boundaries`, `auth`, `smoke`, `theme`, `prod-only`) exited 0 in the final audit.                                                                                                                         |
+
+**Deliverables.**
+
+- Authorization core (`@campus-msot/core/authz`): `errors.ts`, `types.ts`, `fields.ts` (`FIELD_REGISTRY`, `allowedKeysFor`, `project`), `viewer.ts` (`getViewer`, `ANONYMOUS_VIEWER`, `computeProfileComplete`), `scope.ts` (branded `Scope`, `scopeFor`, DS-1/DS-3 settings), `policies.ts` (`ACTION_POLICIES`, `can` in §4.4 9-layer order), `action.ts` (`action`, `ACTION_REGISTRY`, `registerAction`), `route-handler.ts` (`routeHandler` with CSRF same-origin + JSON checks), `audit-denied.ts` (`recordAuthzDenied`), `route-manifest.ts` (`ROUTE_MANIFEST`), `tamper.ts`, and `testing.ts` / `matrix-fixtures.ts` (`@campus-msot/core/authz/testing`).
+- DAL & validation (`@campus-msot/core/dal`, `@campus-msot/core/validation`): `Scope`-gated `listStudents`, `countStudents`, `getStudentById`, `listBatches`, `listSections`, `getPublicCampusBySlug`, `listActivePublicCampuses`; `safeHttpsUrl` (tracking param strip, no credentials, `<= 2048` chars, zero upload deps).
+- Boundary & web layer (`apps/web`): `src/proxy.ts`, `src/lib/{routes,zone-guards,action,api-me}.ts`, `src/lib/auth-actions.ts` action registrations, zone layouts/pages (`app/`, `admin/`, `hq/`), `(public)/` pages (`/` Home, `/campuses/[slug]`, `/practice`, `/about`, `/help`, `/privacy`, `/terms`), `/api/v1/me`, `robots.ts`, `sitemap.ts`, `docs/adr/0006-interview-practice-boundary.md`.
+- Matrix & harness (`apps/web/test/authz/`): `authz.matrix.ts`, `authz-matrix.int.test.ts`, plus root script `pnpm test:authz`.
+
+**Commands and results (final audit run, 2026-11-27).**
+
+| Command                                                                                                                                             | Result                                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHECKS` (`format:check && lint && typecheck && test && build`)                                                                                     | exit 0; 53 Vitest files / 686 tests passed; ESLint DAL boundary + Prettier + TypeScript + Next build ok                                   |
+| `pnpm test:authz`                                                                                                                                   | exit 0 (`1` file / `3` tests covering `ACTION_REGISTRY`, `ROUTE_MANIFEST`, 9 DB fixtures, `tamper()`, DS-1 audit, `forbiddenKeys`)        |
+| `E2E` (`E2E_PORT=3000 pnpm exec playwright test e2e/boundaries.spec.ts e2e/auth.spec.ts e2e/smoke.spec.ts e2e/theme.spec.ts e2e/prod-only.spec.ts`) | exit 0 (`42 passed` across desktop, mobile-390, and production); `e2e/gallery.spec.ts` unrun while external PID `18747` holds port `3000` |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                                                                                                    | exit 0 (no schema drift)                                                                                                                  |
+| A7 / A9 / A10 scans (TODOs, `@campus-msot/db` in web, CSP `script-src`, secret scan)                                                                | clean; zero TODOs in guards, zero direct DB imports in `apps/web`, zero secrets, zero deferred practice/events/legacy-redirect code       |
+
+**Tests.** Passed 686 Vitest (incl. 3 `pnpm test:authz` matrix integration tests) and 42 Playwright (`boundaries`, `auth`, `smoke`, `theme`, `prod-only`). Failed: none. Not run: `e2e/gallery.spec.ts` (dev-only server blocked by pre-existing PID `18747` on port `3000`).
+
+**Known defects.** None open. Running full `pnpm e2e` (including `e2e/gallery.spec.ts`) requires stopping the external dev server on port `3000` first.
+
+**Decisions and deviations.**
+
+- Member API routes (`routeHandler`) return `401` `{ error: { code: "UNAUTHENTICATED", message: "Authentication is required." } }` with zero member data and `noindex, nofollow` / `private, no-store` headers; Phase 4 auth actions are registered in `ACTION_REGISTRY` via `apps/web/src/lib/auth-actions.ts`.
+- Deferred `editor` (`content_editor`) fixture in `authz.matrix.ts` / `seedAuthzFixtures` until the Interview Practice CMS arrives (`DS-6`, `prompts.md §12`).
+- Extracted `handleGetMe` into `apps/web/src/lib/api-me.ts` so Next.js App Router `route.ts` exports only `GET` while tests can inject rollback DB transactions.
+
+**Owner inputs needed.** None for Phase 6. Draft legal/info copy review (OQ-24) and production email domain allowlist (D-5) remain deferred.
+
+**Next phase.** Phase 6, Student activation and session management. Prerequisites: Phase 5 PASS (met).
+
+### Phase 4: Authentication core (PASS, 2026-11-27)
+
+**Prompts completed (evidence).**
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                          |
+| ------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4.1    | READY  | Verified git state, Phase 2 & 3 DB-CHECKS/CHECKS/E2E baseline, and Better Auth 1.7.28 APIs/types.                                                                                                                                 |
+| 4.2    | Done   | Mounted Better Auth 1.7.28 at `/api/auth/[...all]`, disabled public sign-up (`disableSignUp`), applied migrations `0003` & `0004`, configured cookie flags & DB sessions, tested constraints & `enforceAdminSessionLimits`.       |
+| 4.3    | Done   | Built `@campus-msot/core/{mail,ratelimit}`, safe `next` sanitizer (`@campus-msot/core/url`), `/login`, `/forgot-password`, `/reset-password`, logout, and Mailpit E2E reset + multi-session revocation; flipped `PUBLIC_SIGN_IN`. |
+| 4.4    | Done   | Built `@campus-msot/core/audit`, `pnpm bootstrap:super-admin`, `/set-password`, `/mfa/setup`, `/mfa/verify`, `/reauth`, `requireMfaSatisfied`, `requireFreshAuth(15)`, migration `0006`, CLI integration + full MFA E2E.          |
+| 4.5    | PASS   | Audit A1–A13 below: diff/scans clean, `drizzle-kit check` clean, `.env` secret hygiene verified, DB-CHECKS, CHECKS and E2E passed after handoff updates.                                                                          |
+
+**Acceptance criteria.**
+
+| ID      | Met | Evidence                                                                                                                                                                                             |
+| ------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P4-AC-1 | Yes | Handler mounted at `apps/web/src/app/api/auth/[...all]/route.ts`; `auth.int.test.ts` proves `/sign-up/email` and `signUpEmail` return `EMAIL_PASSWORD_SIGN_UP_DISABLED` and create 0 users.          |
+| P4-AC-2 | Yes | `e2e/auth.spec.ts` exercises wrong password, unknown email (identical generic `"Invalid email or password"`), valid sign-in with safe `next`, and logout clearing session cookie & DB session.       |
+| P4-AC-3 | Yes | `instance.test.ts` + `auth.int.test.ts` + E2E verify `HttpOnly`, `SameSite=Lax`, production `Secure` & `__Secure-` prefix, 7-day rolling DB sessions; `session-limits.test.ts` tests 12 h / 2 h.     |
+| P4-AC-4 | Yes | `reset-and-limits.int.test.ts` + `e2e/auth.spec.ts`: 30-min hashed single-use token, generic response, revokes all sessions, sends reset + confirmation emails via Mailpit API.                      |
+| P4-AC-5 | Yes | `ratelimit.test.ts`, `ratelimit.int.test.ts`, and `reset-and-limits.int.test.ts`: DB fixed-window limits enforced (`5/15m` email, `30/15m` IP on login; `3/1h` email on reset; `10/15m` reauth).     |
+| P4-AC-6 | Yes | `bootstrap.int.test.ts` & `e2e/auth.spec.ts`: CLI creates grant + `role.assign` audit (`system:bootstrap`), refuses duplicates, single-use set-password, forced `/mfa/setup`, TOTP login, `/reauth`. |
+| P4-AC-7 | Yes | Final audit DB-CHECKS, CHECKS, and Playwright `pnpm e2e` all exited 0 after final edits.                                                                                                             |
+
+**Deliverables.**
+
+- Database (`packages/db`): schema & migrations `0003_identity_and_auth.sql`, `0004_identity_triggers_and_grants.sql` (`REVOKE DELETE, TRUNCATE ON role_assignment FROM campus_app` + `updated_at` triggers), `0005_rate_limit_bucket.sql`, `0006_session_reauth_at.sql`; added `user`, `session` (`last_active_at`, `reauth_at`), `account`, `verification`, `two_factor`, `role_assignment` (CHECK + partial unique indexes), `activation_token`, nullable unique `student.user_id`, `system_setting.updated_by` FK, and `rate_limit_bucket`. Migration helpers separated into `@campus-msot/db/migrate`.
+- Core auth (`@campus-msot/core/auth`): Better Auth 1.7.28 Drizzle instance, policy constants, DB session & cookie helpers, `enforceAdminSessionLimits`, `revokeSession` / `revokeAllSessionsForUser`, `touchSessionActivity`, `bootstrapSuperAdmin` + set-password token lifecycle, `requireMfaSatisfied` / `isMfaSatisfied` / `getActiveGrantsForUser` / `recordMfaEnrolled`, `requireFreshAuth` / `isFreshAuth` / `recordSessionReauth` / `consumeReauthAttempt`.
+- Core mail, rate limiting, audit & URL (`@campus-msot/core/{mail,ratelimit,audit,url}`): Nodemailer SMTP transport from `SMTP_*` & `MAIL_FROM` + plain-text/HTML templates + token-safe structured logging; Postgres atomic `ON CONFLICT` fixed-window `consume()`; insert-only `writeAudit()` with redaction; `sanitizeNextPath()`.
+- CLI (`pnpm bootstrap:super-admin`): `packages/core/scripts/bootstrap-super-admin.ts`.
+- Web app (`apps/web`): `/api/auth/[...all]` route, `src/lib/{auth,auth-actions}.ts`, `(public)` layout enforcing Super Admin MFA lock via `PublicShellLayout`, `dev/layout.tsx` MFA lock, routes `/login`, `/forgot-password`, `/reset-password`, `/set-password`, `/mfa/setup` (offline inline-SVG QR + backup codes), `/mfa/verify` (TOTP + backup code), `/reauth` (password or TOTP); flipped `PUBLIC_SIGN_IN` to `"live"` and updated `/`.
+
+**Commands and results (final audit run, 2026-11-27).**
+
+| Command                                                                                 | Result                                                                                                                            |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose ps`                                                                     | `db` and `mailpit` healthy                                                                                                        |
+| DB-CHECKS (`db:reset:local && db:migrate && db:seed:dev && test`)                       | exit 0                                                                                                                            |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                                        | exit 0 (no schema drift)                                                                                                          |
+| CHECKS (`format:check && lint && typecheck && test && build`)                           | exit 0; 44 Vitest files / 643 tests passed (525 unit+dom across 33 files, 118 integration across 11 files); web + worker build ok |
+| `pnpm e2e`                                                                              | exit 0; 60 passed, 2 skipped (desktop-only gallery tests in mobile project)                                                       |
+| A7 / A9 / A10 scans (TODOs, log calls, `token\|password`, scope leakage, `.env` ignore) | clean; zero tokens/passwords logged, zero default credentials, no Phase 5–7 leakage                                               |
+| `pnpm audit --prod`                                                                     | 1 pre-existing moderate dev-tooling advisory (`esbuild <=0.24.2` via `better-auth > drizzle-kit > @esbuild-kit/*`)                |
+
+**Tests.** Passed 643 Vitest (unit+dom 525, integration 118) and 60 Playwright; 2 skipped (desktop-only gallery cases in `mobile-390`). Failed: none. Not run: CI on GitHub (not pushed, G13).
+
+**Known defects.** None open. `pnpm audit --prod` still flags transitive `esbuild <=0.24.2` via `better-auth > drizzle-kit > @esbuild-kit/*`.
+
+**Decisions and deviations.**
+
+- Password hashing uses Better Auth default **scrypt** (`PASSWORD_POLICY` 10–128 chars).
+- Better Auth 1.7.28 stores `session.token` plaintext as its lookup key and HMAC-signs cookies using `BETTER_AUTH_SECRET` (table rows alone cannot forge cookies; 1.7.28 has no hashed-session-token storage option). Reset verification identifiers use `verification.storeIdentifier: "hashed"`; set-password links store SHA-256 hex digests in `activation_token.token_hash`.
+- Rate limiting uses Postgres table `rate_limit_bucket` (`@campus-msot/core/ratelimit`) wired into Better Auth `hooks.before` and `reauthAction` instead of Better Auth's built-in limiter so limits share one store across API routes, Server Actions, and multiple instances.
+- TOTP QR codes on `/mfa/setup` render directly as inline SVG paths from `qrcode` (`QRCode.create`) with zero external network calls or `data:` image URLs.
+- Migration helpers (`@campus-msot/db/migrate`) are excluded from `@campus-msot/db`'s browser/server entry so Next.js Turbopack builds do not attempt to bundle the `migrations/` folder.
+- `bootstrap:super-admin` lives at `packages/core/scripts/bootstrap-super-admin.ts` rather than a root `scripts/` folder.
+
+**Dependencies added (G10).** Runtime: `better-auth@1.7.28` (MIT), `nodemailer@10.6.1` (MIT-0) in `@campus-msot/core`; `qrcode@^1.5.4` (MIT) in `web`. Dev: `@types/qrcode@^1.5.6` (MIT) in `web`.
+
+**Owner inputs needed.** None for Phase 5. Production `SMTP_*` / `MAIL_FROM` (OQ-22) and non-`.test` allowed student domain (D-5) remain Phase 6 / Phase 25 owner inputs.
+
+**Setup actions.** Run `pnpm db:migrate`; populate `.env` with a generated `BETTER_AUTH_SECRET` (≥ 32 chars) and `SMTP_*` / `MAIL_FROM` (`.env.example` contains variable names only). Bootstrap first Super Admin on a shell via `pnpm bootstrap:super-admin --email <email>`.
+
+**Next phase.** Phase 5, Authorization core and route boundaries. Prerequisites: Phase 4 PASS (met).
 
 ### Phase 3: Frontend foundation (PASS, 2026-11-27)
 

@@ -42,9 +42,12 @@ describe("nav config", () => {
     ...HQ_NAV,
   ];
 
-  it("every entry is planned in Phase 3 and names the phase that delivers it", () => {
+  it("all planned entries name the phase that delivers them; Phase 4–6 entries are live", () => {
+    const liveIds = new Set(["sign-in", "practice", "about", "help", "privacy", "terms"]);
     for (const item of all) {
-      expect(item.status, item.id).toBe("planned");
+      // Phase 6 ships the member home, so the member Overview tab (/app) is live.
+      const live = liveIds.has(item.id) || (item.id === "overview" && item.href === "/app");
+      expect(item.status, item.id).toBe(live ? "live" : "planned");
       expect(item.deliveredBy.length, item.id).toBeGreaterThan(0);
     }
   });
@@ -96,23 +99,27 @@ describe("shells", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
-    // Practice, Events, Sign In and footer links are all planned: nothing to click yet.
-    expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.queryByText("Practice")).toBeNull();
+    // Events is still planned (Phase 19); Skip + Practice + Sign In + 4 footer links = 7 live links.
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(7);
+    expect(screen.getByRole("link", { name: "Student Sign In" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "Practice" })).toHaveAttribute("href", "/practice");
+    expect(screen.queryByText("Events")).toBeNull();
     await expectNoSeriousAxeViolations(container);
   });
 
-  it("PublicShell gallery mode shows Practice and Student Sign In as inert planned text", () => {
+  it("PublicShell gallery mode shows planned Events as inert text and Practice/Sign In as live links", () => {
     render(
       <PublicShell pathname="/" includePlanned>
         <p>x</p>
       </PublicShell>,
     );
-    for (const label of ["Practice", "Student Sign In"]) {
-      const el = screen.getByText(label);
-      expect(el.closest("a")).toBeNull();
-      expect(el.closest("[aria-disabled='true']")).toHaveTextContent(`${label}(planned)`);
-    }
+    const events = screen.getByText("Events");
+    expect(events.closest("a")).toBeNull();
+    expect(events.closest("[aria-disabled='true']")).toHaveTextContent("Events(planned)");
+
+    expect(screen.getByRole("link", { name: "Practice" })).toHaveAttribute("href", "/practice");
+    expect(screen.getByRole("link", { name: "Student Sign In" })).toHaveAttribute("href", "/login");
   });
 
   it("MemberShell: live entries become links with aria-current, plus a bottom tab bar", async () => {

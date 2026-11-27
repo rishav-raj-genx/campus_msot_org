@@ -5,9 +5,7 @@ test.describe("smoke", () => {
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle("Campus MSOT");
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Campus MSOT: under construction" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Campus MSOT" })).toBeVisible();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

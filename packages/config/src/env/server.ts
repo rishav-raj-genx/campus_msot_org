@@ -6,6 +6,12 @@ import { formatEnvError, type EnvSource, EnvValidationError } from "./errors";
 const optionalString = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
 
+const portNumber = z
+  .string()
+  .regex(/^\d+$/, "must be a TCP port number (1–65535)")
+  .transform((value) => Number(value))
+  .pipe(z.number().int().min(1).max(65535));
+
 const postgresUrl = z
   .string()
   .refine(
@@ -85,6 +91,12 @@ export const serverEnvSchema = z
     BETTER_AUTH_TELEMETRY_ENDPOINT: optionalString(
       z.never({ error: "must not be set (telemetry is not allowed)" }),
     ),
+    /** SMTP transport configuration (Mailpit locally; production provider in Phase 25). */
+    SMTP_HOST: optionalString(z.string().trim().min(1)),
+    SMTP_PORT: optionalString(portNumber),
+    SMTP_USER: optionalString(z.string().min(1)),
+    SMTP_PASSWORD: optionalString(z.string().min(1)),
+    MAIL_FROM: optionalString(z.string().trim().min(1)),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== "production") return;

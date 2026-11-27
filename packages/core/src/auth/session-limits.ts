@@ -15,8 +15,7 @@ export interface GrantState {
 }
 
 export type AdminSessionCheck =
-  | { ok: true; limited: boolean }
-  | { ok: false; reason: "absolute_timeout" | "idle_timeout" };
+  { ok: true; limited: boolean } | { ok: false; reason: "absolute_timeout" | "idle_timeout" };
 
 /**
  * Admin session limits (plan.md §10.1 item 2): a user holding ANY active staff grant

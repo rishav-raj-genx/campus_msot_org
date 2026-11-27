@@ -45,6 +45,11 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          alias: [
+            { find: /^@\//, replacement: fileURLToPath(new URL("apps/web/src/", import.meta.url)) },
+          ],
+        },
         test: {
           name: "integration",
           environment: "node",

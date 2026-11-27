@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_EXTERNAL_URL_LENGTH, parseSafeExternalUrl, safeExternalUrlSchema } from "./index";
+import {
+  MAX_EXTERNAL_URL_LENGTH,
+  MAX_NEXT_PATH_LENGTH,
+  parseSafeExternalUrl,
+  safeExternalUrlSchema,
+  sanitizeNextPath,
+} from "./index";
 
 describe("parseSafeExternalUrl", () => {
   it("accepts https URLs and normalises them", () => {
@@ -54,5 +60,55 @@ describe("safeExternalUrlSchema", () => {
     expect(failed.error?.issues[0]?.message).toBe(
       "Only secure links starting with https:// are allowed.",
     );
+  });
+});
+
+describe("sanitizeNextPath", () => {
+  it.each([
+    ["/", "/"],
+    ["/app", "/app"],
+    ["/app/me/profile?tab=work#bio", "/app/me/profile?tab=work#bio"],
+    ["  /admin/students?page=2  ", "/admin/students?page=2"],
+    ["/app/../hq", "/hq"],
+  ])("accepts safe relative path %j → %j", (input, expected) => {
+    expect(sanitizeNextPath(input)).toBe(expected);
+  });
+
+  it.each([
+    undefined,
+    null,
+    42,
+    "",
+    "   ",
+    "app",
+    "login",
+    "https://evil.example",
+    "https://evil.example/app",
+    "http://localhost:3000/app",
+    "//evil.example",
+    "//evil.example/app",
+    "///evil.example",
+    "/\\evil.example",
+    "\\evil.example",
+    "/app\\@evil.example",
+    "/@evil.example?a=1", // still same-origin path `/@evil.example?a=1` — checked separately below
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "/\t/evil.example",
+    "/app\nSet-Cookie: a=b",
+    "/app\u0000",
+    `/${"a".repeat(MAX_NEXT_PATH_LENGTH)}`,
+  ])("handles %j safely", (input) => {
+    const out = sanitizeNextPath(input);
+    if (input === "/@evil.example?a=1") {
+      expect(out).toBe("/@evil.example?a=1");
+    } else {
+      expect(out).toBe("/");
+    }
+  });
+
+  it("uses a validated custom fallback when provided", () => {
+    expect(sanitizeNextPath("https://evil.example", "/login")).toBe("/login");
+    expect(sanitizeNextPath("https://evil.example", "//bad-fallback")).toBe("/");
   });
 });

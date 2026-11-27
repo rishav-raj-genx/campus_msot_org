@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import { newId, schema } from "@campus-msot/db";
+import { schema } from "@campus-msot/db";
+import { makeUser } from "@campus-msot/db/test-fixtures";
 import { withRollback } from "@campus-msot/db/test-harness";
 
 import { SETTINGS, type SettingKey } from "./registry";
@@ -22,7 +23,7 @@ describe("getSetting / setSetting (system_setting)", () => {
 
   it("stores a validated value (upsert) with updated_by, and reads it back", () =>
     withRollback(async (db) => {
-      const actor = newId();
+      const actor = (await makeUser(db)).id;
       await setSetting(db, "leaderboard.studentScope", "campus", { updatedBy: actor });
       await setSetting(db, "leaderboard.studentScope", "all", { updatedBy: actor });
       await expect(getSetting(db, "leaderboard.studentScope")).resolves.toBe("all");

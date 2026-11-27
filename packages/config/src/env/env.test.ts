@@ -34,23 +34,48 @@ describe("loadServerEnv: valid input", () => {
       ENABLE_DEV_ROUTES: false,
       CRON_TIMEZONE: "Asia/Kolkata",
       BETTER_AUTH_SECRET: undefined,
+      SMTP_HOST: undefined,
+      SMTP_PORT: undefined,
+      SMTP_USER: undefined,
+      SMTP_PASSWORD: undefined,
+      MAIL_FROM: undefined,
     });
   });
 
   it("parses a complete production configuration", () => {
-    const env = loadServerEnv({ ...productionEnv, LOG_LEVEL: "warn", CRON_TIMEZONE: "UTC" });
+    const env = loadServerEnv({
+      ...productionEnv,
+      LOG_LEVEL: "warn",
+      CRON_TIMEZONE: "UTC",
+      SMTP_HOST: "smtp.example.test",
+      SMTP_PORT: "587",
+      SMTP_USER: "mailer",
+      SMTP_PASSWORD: "smtp-password",
+      MAIL_FROM: "Campus MSOT <no-reply@example.test>",
+    });
     expect(env.NODE_ENV).toBe("production");
     expect(env.APP_BASE_URL).toBe("https://campus.example.test");
     expect(env.LOG_LEVEL).toBe("warn");
     expect(env.CRON_TIMEZONE).toBe("UTC");
     expect(env.ENABLE_DEV_ROUTES).toBe(false);
+    expect(env.SMTP_HOST).toBe("smtp.example.test");
+    expect(env.SMTP_PORT).toBe(587);
+    expect(env.MAIL_FROM).toBe("Campus MSOT <no-reply@example.test>");
   });
 
   it("treats empty strings as unset and parses boolean flags", () => {
-    const env = loadServerEnv({ LOG_LEVEL: "", DATABASE_URL: "", ENABLE_DEV_ROUTES: "true" });
+    const env = loadServerEnv({
+      LOG_LEVEL: "",
+      DATABASE_URL: "",
+      ENABLE_DEV_ROUTES: "true",
+      SMTP_PORT: "",
+      MAIL_FROM: "",
+    });
     expect(env.LOG_LEVEL).toBe("info");
     expect(env.DATABASE_URL).toBeUndefined();
     expect(env.ENABLE_DEV_ROUTES).toBe(true);
+    expect(env.SMTP_PORT).toBeUndefined();
+    expect(env.MAIL_FROM).toBeUndefined();
   });
 });
 
@@ -84,6 +109,7 @@ describe("loadServerEnv: invalid values", () => {
         APP_BASE_URL: "not a url",
         ENABLE_DEV_ROUTES: "yes",
         CRON_TIMEZONE: "Mars/Olympus",
+        SMTP_PORT: "99999",
       }),
     );
     expect(error.missing).toEqual([]);
@@ -94,6 +120,7 @@ describe("loadServerEnv: invalid values", () => {
       "ENABLE_DEV_ROUTES",
       "LOG_LEVEL",
       "NODE_ENV",
+      "SMTP_PORT",
     ]);
     expect(error.message).toContain("Invalid: LOG_LEVEL (must be one of: fatal, error");
     expect(error.message).toContain("Invalid: CRON_TIMEZONE (must be a valid IANA time zone");

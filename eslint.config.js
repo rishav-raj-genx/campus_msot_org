@@ -8,6 +8,23 @@ export default defineConfig(
   base({ tsconfigRootDir: import.meta.dirname }),
   nextjs({ rootDir: "apps/web" }),
   {
+    name: "campus-msot/web-dal-boundary",
+    files: ["apps/web/**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@campus-msot/db", "@campus-msot/db/*", "**/packages/db/**"],
+              message: "apps/web must access data only through @campus-msot/core/dal.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     name: "campus-msot/node-scripts",
     files: ["apps/worker/**/*.{js,ts}", "**/*.config.{js,mjs,ts}", "eslint.config.js"],
     languageOptions: { globals: globals.node },

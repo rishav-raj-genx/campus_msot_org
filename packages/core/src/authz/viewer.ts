@@ -1,0 +1,262 @@
+import { and, eq } from "drizzle-orm";
+
+import { getDb, schema, type Executor } from "@campus-msot/db";
+
+import {
+  enforceAdminSessionLimits,
+  getActiveGrantsForUser,
+  getActiveSession,
+  getAuth,
+  requireMfaSatisfied,
+  revokeSession,
+  touchSessionActivity,
+  type ActiveGrant,
+  type ActiveSession,
+  type Auth,
+} from "../auth";
+
+import type {
+  AnonymousViewer,
+  AuthenticatedViewer,
+  Viewer,
+  ViewerGrant,
+  ViewerStudent,
+} from "./types";
+
+export const ANONYMOUS_VIEWER: AnonymousViewer = {
+  authenticated: false,
+  userId: null,
+  emailVerified: false,
+  twoFactorEnabled: false,
+  grants: [],
+};
+
+export interface ProfileCompletenessInput {
+  readonly fullName: string | null | undefined;
+  readonly officialEmail: string | null | undefined;
+  readonly campusId: string | null | undefined;
+  readonly rollNo: string | null | undefined;
+  readonly batchId: string | null | undefined;
+  readonly status: ViewerStudent["status"] | null | undefined;
+  readonly githubUrl: string | null | undefined;
+  readonly linkedinUrl: string | null | undefined;
+  readonly resumeUrl: string | null | undefined;
+  readonly leetcodeHandle: string | null | undefined;
+}
+
+function hasText(value: string | null | undefined): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Compute PROF-01 profile completeness (plan.md §3.3, §11.2):
+ * active roster student with name, email, campus, batch, roll number, GitHub URL, LinkedIn URL,
+ * Resume URL, and LeetCode handle. Missing Phase 10 profile/account rows evaluate to `false`.
+ */
+export function computeProfileComplete(input: ProfileCompletenessInput): boolean {
+  if (input.status !== "active") return false;
+  return (
+    hasText(input.fullName) &&
+    hasText(input.officialEmail) &&
+    hasText(input.campusId) &&
+    hasText(input.rollNo) &&
+    hasText(input.batchId) &&
+    hasText(input.githubUrl) &&
+    hasText(input.linkedinUrl) &&
+    hasText(input.resumeUrl) &&
+    hasText(input.leetcodeHandle)
+  );
+}
+
+function toViewerGrants(grants: readonly ActiveGrant[]): ViewerGrant[] {
+  const result: ViewerGrant[] = [];
+  for (const grant of grants) {
+    if (grant.revokedAt !== null) continue;
+    if (grant.role === "campus_admin") {
+      if (!grant.campusId || !grant.title) {
+        throw new Error(`Invalid campus_admin grant ${grant.id}: missing campusId or title`);
+      }
+      result.push({
+        id: grant.id,
+        role: "campus_admin",
+        campusId: grant.campusId,
+        title: grant.title,
+      });
+    } else if (grant.role === "super_admin") {
+      result.push({ id: grant.id, role: "super_admin", campusId: null, title: null });
+    } else {
+      result.push({ id: grant.id, role: "content_editor", campusId: null, title: null });
+    }
+  }
+  return result;
+}
+
+async function loadViewerStudent(db: Executor, userId: string): Promise<ViewerStudent | undefined> {
+  const [studentRow] = await db
+    .select({
+      id: schema.student.id,
+      campusId: schema.student.campusId,
+      rollNo: schema.student.rollNo,
+      fullName: schema.student.fullName,
+      officialEmail: schema.student.officialEmail,
+      status: schema.student.status,
+    })
+    .from(schema.student)
+    .where(eq(schema.student.userId, userId))
+    .limit(1);
+
+  if (!studentRow) return undefined;
+
+  const [enrolmentRow] = await db
+    .select({
+      batchId: schema.enrolment.batchId,
+      sectionId: schema.enrolment.sectionId,
+    })
+    .from(schema.enrolment)
+    .where(and(eq(schema.enrolment.studentId, studentRow.id), eq(schema.enrolment.isActive, true)))
+    .limit(1);
+
+  const [profileRow] = await db
+    .select({
+      githubUrl: schema.studentProfile.githubUrl,
+      linkedinUrl: schema.studentProfile.linkedinUrl,
+      resumeUrl: schema.studentProfile.resumeUrl,
+    })
+    .from(schema.studentProfile)
+    .where(eq(schema.studentProfile.studentId, studentRow.id))
+    .limit(1);
+
+  const [leetcodeRow] = await db
+    .select({
+      handleNormalized: schema.externalAccount.handleNormalized,
+    })
+    .from(schema.externalAccount)
+    .where(
+      and(
+        eq(schema.externalAccount.studentId, studentRow.id),
+        eq(schema.externalAccount.platform, "leetcode"),
+        eq(schema.externalAccount.active, true),
+      ),
+    )
+    .limit(1);
+
+  const batchId = enrolmentRow?.batchId ?? null;
+  const sectionId = enrolmentRow?.sectionId ?? null;
+  const profileComplete = computeProfileComplete({
+    fullName: studentRow.fullName,
+    officialEmail: studentRow.officialEmail,
+    campusId: studentRow.campusId,
+    rollNo: studentRow.rollNo,
+    batchId,
+    status: studentRow.status,
+    githubUrl: profileRow?.githubUrl,
+    linkedinUrl: profileRow?.linkedinUrl,
+    resumeUrl: profileRow?.resumeUrl,
+    leetcodeHandle: leetcodeRow?.handleNormalized,
+  });
+
+  return {
+    id: studentRow.id,
+    campusId: studentRow.campusId,
+    rollNo: studentRow.rollNo,
+    status: studentRow.status,
+    batchId,
+    sectionId,
+    profileComplete,
+  };
+}
+
+export interface ViewerResolutionDeps {
+  readonly getActiveGrants: (userId: string) => Promise<readonly ActiveGrant[]>;
+  readonly revokeSession: (sessionId: string) => Promise<boolean>;
+  readonly touchSessionActivity: (session: {
+    id: string;
+    lastActiveAt: Date | null;
+  }) => Promise<boolean>;
+  readonly loadStudent: (userId: string) => Promise<ViewerStudent | undefined>;
+}
+
+/**
+ * Pure-ish pipeline used by `getViewer()` and unit tests: verifies admin session timeouts,
+ * revokes expired admin sessions, enforces Super Admin TOTP MFA, refreshes activity timestamp, and
+ * loads the linked student record.
+ */
+export async function resolveViewerFromSession(
+  activeSession: ActiveSession | null,
+  deps: ViewerResolutionDeps,
+  now: Date = new Date(),
+): Promise<Viewer> {
+  if (!activeSession) return ANONYMOUS_VIEWER;
+
+  const grants = await deps.getActiveGrants(activeSession.user.id);
+  const lastActiveAt = activeSession.session.lastActiveAt ?? null;
+  const sessionCheck = enforceAdminSessionLimits(
+    { createdAt: activeSession.session.createdAt, lastActiveAt },
+    grants,
+    now,
+  );
+  if (!sessionCheck.ok) {
+    await deps.revokeSession(activeSession.session.id);
+    return ANONYMOUS_VIEWER;
+  }
+
+  requireMfaSatisfied({
+    twoFactorEnabled: activeSession.user.twoFactorEnabled === true,
+    grants,
+  });
+
+  await deps.touchSessionActivity({ id: activeSession.session.id, lastActiveAt });
+
+  const student = await deps.loadStudent(activeSession.user.id);
+  const viewerGrants = toViewerGrants(grants);
+
+  const viewer: AuthenticatedViewer = {
+    authenticated: true,
+    userId: activeSession.user.id,
+    email: activeSession.user.email,
+    name: activeSession.user.name,
+    emailVerified: activeSession.user.emailVerified,
+    twoFactorEnabled: activeSession.user.twoFactorEnabled === true,
+    session: {
+      id: activeSession.session.id,
+      createdAt: activeSession.session.createdAt,
+      lastActiveAt,
+      reauthAt: activeSession.session.reauthAt ?? null,
+    },
+    ...(student ? { student } : {}),
+    grants: viewerGrants,
+  };
+
+  return viewer;
+}
+
+export interface GetViewerOptions {
+  readonly headers?: Headers | null;
+  readonly auth?: Auth;
+  readonly db?: Executor;
+  readonly now?: Date;
+}
+
+/**
+ * Resolve the current {@link Viewer} from request headers:
+ * session → user → admin session caps → mandatory Super Admin TOTP → activity touch →
+ * linked student (campus, active enrolment batch/section, status, PROF-01 completeness) → grants.
+ */
+export async function getViewer(options: GetViewerOptions = {}): Promise<Viewer> {
+  if (!options.headers) return ANONYMOUS_VIEWER;
+  const db = options.db ?? getDb();
+  const auth = options.auth ?? getAuth();
+  const now = options.now ?? new Date();
+
+  const activeSession = await getActiveSession(auth, options.headers);
+  return resolveViewerFromSession(
+    activeSession,
+    {
+      getActiveGrants: (userId) => getActiveGrantsForUser(db, userId),
+      revokeSession: (sessionId) => revokeSession(db, sessionId),
+      touchSessionActivity: (session) => touchSessionActivity(db, session, now),
+      loadStudent: (userId) => loadViewerStudent(db, userId),
+    },
+    now,
+  );
+}

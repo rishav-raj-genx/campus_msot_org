@@ -14,6 +14,7 @@ import {
   enrolment,
   externalAccount,
   fieldVisibilityOverride,
+  rateLimitBucket,
   section,
   student,
   studentProfile,
@@ -660,8 +661,13 @@ describe("plan.md §9.1 conventions", () => {
     const { rows } = await testOwnerPool().query<{ t: string }>(
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
+    // Phase 2 core tables plus the Phase 4 identity and rate-limit tables (user, session, account,
+    // verification, two_factor, role_assignment, activation_token, rate_limit_bucket). Later
+    // phases add theirs here.
     expect(rows.map((r) => r.t)).toEqual([
       "academic_session",
+      "account",
+      "activation_token",
       "allowed_email_domain",
       "audit_log",
       "batch",
@@ -671,10 +677,64 @@ describe("plan.md §9.1 conventions", () => {
       "external_account",
       "field_visibility_override",
       "program",
+      "rate_limit_bucket",
+      "role_assignment",
       "section",
+      "session",
       "student",
       "student_profile",
       "system_setting",
+      "two_factor",
+      "user",
+      "verification",
     ]);
   });
+
+  it("rate_limit_bucket enforces positive count, valid window bounds, and key length", () =>
+    withRollback(async (db) => {
+      const windowStart = new Date("2026-11-27T09:00:00.000Z");
+      const expiresAt = new Date("2026-11-27T09:15:00.000Z");
+      await db.insert(rateLimitBucket).values({
+        key: "login:test",
+        windowStart,
+        count: 1,
+        expiresAt,
+      });
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(rateLimitBucket).values({
+            key: "login:bad-count",
+            windowStart,
+            count: 0,
+            expiresAt,
+          }),
+        { code: CHECK, constraint: "rate_limit_bucket_count_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(rateLimitBucket).values({
+            key: "login:bad-window",
+            windowStart,
+            count: 1,
+            expiresAt: windowStart,
+          }),
+        { code: CHECK, constraint: "rate_limit_bucket_window_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(rateLimitBucket).values({
+            key: "",
+            windowStart,
+            count: 1,
+            expiresAt,
+          }),
+        { code: CHECK, constraint: "rate_limit_bucket_key_length_check" },
+      );
+    }));
 });

@@ -54,7 +54,8 @@ export function PublicShell({
   pathname,
   includePlanned,
   nav = PUBLIC_NAV,
-}: ShellBaseProps) {
+  account,
+}: ShellBaseProps & { account?: ReactNode }) {
   const items = visibleNav(nav, { includePlanned });
   const signIn = visibleNav([PUBLIC_SIGN_IN], { includePlanned })[0];
   const footer = visibleNav(PUBLIC_FOOTER_NAV, { includePlanned });
@@ -76,13 +77,15 @@ export function PublicShell({
                 </ul>
               </nav>
             ) : null}
-            {signIn ? (
-              <NavLink
-                item={signIn}
-                pathname={pathname}
-                className="rounded-control bg-primary-solid px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-solid-hover"
-              />
-            ) : null}
+            {account ??
+              (signIn ? (
+                <NavLink
+                  item={signIn}
+                  pathname={pathname}
+                  className="rounded-control bg-primary-solid px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-solid-hover"
+                  activeClassName="text-on-primary underline underline-offset-4"
+                />
+              ) : null)}
           </div>
         </div>
       </header>
@@ -263,17 +266,21 @@ export function AdminShell({
   includePlanned,
   nav = ADMIN_NAV,
   campusName,
-}: ShellBaseProps & { campusName: string }) {
+  account,
+}: ShellBaseProps & { campusName: string; account?: ReactNode }) {
   return (
     <SidebarShell
       pathname={pathname}
       items={visibleNav(nav, { includePlanned })}
       zoneLabel="Campus admin"
       topBarSlot={
-        <StatusChip tone="info" size="sm">
-          <span className="sr-only">Campus: </span>
-          {campusName}
-        </StatusChip>
+        <>
+          <StatusChip tone="info" size="sm">
+            <span className="sr-only">Campus: </span>
+            {campusName}
+          </StatusChip>
+          {account}
+        </>
       }
     >
       {children}
@@ -287,13 +294,19 @@ export function HqShell({
   includePlanned,
   nav = HQ_NAV,
   campusSelector,
-}: ShellBaseProps & { campusSelector?: ReactNode }) {
+  account,
+}: ShellBaseProps & { campusSelector?: ReactNode; account?: ReactNode }) {
   return (
     <SidebarShell
       pathname={pathname}
       items={visibleNav(nav, { includePlanned })}
       zoneLabel="HQ"
-      topBarSlot={campusSelector}
+      topBarSlot={
+        <>
+          {campusSelector}
+          {account}
+        </>
+      }
     >
       {children}
     </SidebarShell>

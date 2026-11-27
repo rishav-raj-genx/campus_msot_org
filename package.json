@@ -7,11 +7,13 @@
     "node": ">=20.9"
   },
   "scripts": {
+    "bootstrap:super-admin": "pnpm -F @campus-msot/core bootstrap:super-admin",
     "dev": "pnpm -r --parallel --if-present dev",
     "build": "pnpm -r --if-present build",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present typecheck",
     "test": "vitest run",
+    "test:authz": "vitest run --project integration apps/web/test/authz/authz-matrix.int.test.ts",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "db:generate": "pnpm -F @campus-msot/db db:generate",
@@ -26,8 +28,11 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@campus-msot/config": "workspace:*",
+    "@campus-msot/core": "workspace:*",
+    "@campus-msot/db": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@types/node": "^24.19.4",
+    "drizzle-orm": "^0.45.4",
     "eslint": "^9.39.5",
     "globals": "^17.14.0",
     "jsdom": "^31.0.1",

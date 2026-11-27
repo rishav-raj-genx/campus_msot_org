@@ -5,9 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./migrate": "./src/tooling.ts",
     "./cli": "./scripts/target.ts",
     "./seed": "./seed/index.ts",
-    "./test-harness": "./test/harness.ts"
+    "./test-harness": "./test/harness.ts",
+    "./test-fixtures": "./test/fixtures.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
@@ -26,6 +28,7 @@
   "dependencies": {
     "@campus-msot/config": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "kysely": "0.29.9",
     "pg": "^8.23.1",
     "uuid": "^14.0.3"
   }

@@ -51,3 +51,41 @@ export const safeExternalUrlSchema = z.string().transform((value, ctx) => {
   }
   return result.href;
 });
+
+export const MAX_NEXT_PATH_LENGTH = 2048;
+
+/**
+ * Sanitises a `next` post-auth redirect target (Prompt 4.3). Only relative, same-origin paths
+ * starting with a single `/` are accepted; protocol-relative URLs (`//evil`), backslashes (`/\evil`),
+ * control characters, full URLs (`https://...`), and non-strings fall back to `fallback`.
+ */
+export function sanitizeNextPath(input: unknown, fallback = "/"): string {
+  const normalizedFallback = isSafeRelativePath(fallback) ? normalizeRelativePath(fallback) : null;
+  const safeFallback = normalizedFallback ?? "/";
+  if (!isSafeRelativePath(input)) return safeFallback;
+  return normalizeRelativePath(input) ?? safeFallback;
+}
+
+function isSafeRelativePath(input: unknown): input is string {
+  if (typeof input !== "string") return false;
+  const raw = input.trim();
+  if (raw === "" || raw.length > MAX_NEXT_PATH_LENGTH) return false;
+  // Reject ASCII control characters (tabs, CR/LF, NUL) and backslashes (browsers treat `\` as `/`).
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the security check
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return false;
+  return raw.startsWith("/") && !raw.startsWith("//");
+}
+
+function normalizeRelativePath(input: string): string | null {
+  const raw = input.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(raw, "https://same-origin.invalid");
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== "https://same-origin.invalid") return null;
+  if (parsed.username !== "" || parsed.password !== "") return null;
+  if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) return null;
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
