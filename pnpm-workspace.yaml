@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 11: dependency build scripts are denied by default (strictDepBuilds: true).
+# Each package that ships an install script must be listed here explicitly:
+#   true  = allowed to run its build script
+#   false = explicitly denied (the package works without it)
+allowBuilds:
+  # Postinstall only verifies that the platform binary matches the JS package version.
+  # Used by tsx (worker dev) and the worker production bundle.
+  esbuild: true

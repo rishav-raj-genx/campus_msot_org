@@ -1,0 +1,38 @@
+{
+  "name": "campus-msot",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --if-present dev",
+    "build": "pnpm -r --if-present build",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "db:generate": "pnpm -F @campus-msot/db db:generate",
+    "db:migrate": "pnpm -F @campus-msot/db db:migrate",
+    "db:reset:local": "pnpm -F @campus-msot/db db:reset:local",
+    "db:seed:dev": "pnpm -F @campus-msot/db db:seed:dev",
+    "db:seed:prod-bootstrap": "pnpm -F @campus-msot/core db:seed:prod-bootstrap",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "prettier": "@campus-msot/config/prettier",
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@campus-msot/config": "workspace:*",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^24.19.4",
+    "eslint": "^9.39.5",
+    "globals": "^17.14.0",
+    "jsdom": "^31.0.1",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

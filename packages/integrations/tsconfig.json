@@ -1,0 +1,7 @@
+{
+  "extends": "@campus-msot/config/tsconfig.base.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src/**/*.ts"]
+}

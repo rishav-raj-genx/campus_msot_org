@@ -1,0 +1,9 @@
+// Drizzle schema for @campus-msot/db. drizzle-kit reads this file (drizzle.config.ts) to generate
+// SQL migrations. Triggers and grants that Drizzle cannot express live in hand-written migrations.
+export * from "./enums";
+export * from "./auth";
+export * from "./tenancy";
+export * from "./identity";
+export * from "./students";
+export * from "./platforms";
+export * from "./operations";

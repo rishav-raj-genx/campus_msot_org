@@ -1,0 +1,149 @@
+/**
+ * Navigation config for the four shells (plan.md §5). Convention:
+ *
+ * - Every entry starts as `status: "planned"` with the phase that delivers it in `deliveredBy`.
+ * - The phase that builds the route flips it to `"live"` in the same change. Shells render only
+ *   live entries as links, so there are never dead links (Prompt 3.4).
+ * - Planned entries are visible only in the /dev gallery (`includePlanned`), as inert labelled text.
+ *
+ * Order here is display order. Routes follow plan.md §5.2–§5.5.
+ */
+
+export type NavStatus = "live" | "planned";
+
+export interface NavItem {
+  id: string;
+  label: string;
+  href: string;
+  status: NavStatus;
+  /** Which phase or module makes this entry live (documentation for later phases). */
+  deliveredBy: string;
+}
+
+export const PUBLIC_NAV: readonly NavItem[] = [
+  {
+    id: "practice",
+    label: "Practice",
+    href: "/practice",
+    status: "planned",
+    deliveredBy: "Interview Practice (deferred, prompts.md §12)",
+  },
+  { id: "events", label: "Events", href: "/events", status: "planned", deliveredBy: "Phase 19" },
+];
+
+/** The header's call to action. */
+export const PUBLIC_SIGN_IN: NavItem = {
+  id: "sign-in",
+  label: "Student Sign In",
+  href: "/login",
+  status: "planned",
+  deliveredBy: "Phase 4",
+};
+
+export const PUBLIC_FOOTER_NAV: readonly NavItem[] = [
+  { id: "about", label: "About", href: "/about", status: "planned", deliveredBy: "Phase 5" },
+  { id: "privacy", label: "Privacy", href: "/privacy", status: "planned", deliveredBy: "Phase 5" },
+  { id: "terms", label: "Terms", href: "/terms", status: "planned", deliveredBy: "Phase 5" },
+];
+
+/** Student portal; on mobile these five are the bottom tab bar (plan.md §15.2). */
+export const MEMBER_NAV: readonly NavItem[] = [
+  { id: "overview", label: "Overview", href: "/app", status: "planned", deliveredBy: "Phase 17" },
+  {
+    id: "programming",
+    label: "Programming",
+    href: "/app/programming",
+    status: "planned",
+    deliveredBy: "Phase 14",
+  },
+  {
+    id: "open-source",
+    label: "Open Source",
+    href: "/app/open-source",
+    status: "planned",
+    deliveredBy: "Phase 12",
+  },
+  {
+    id: "opportunities",
+    label: "Opportunities",
+    href: "/app/opportunities",
+    status: "planned",
+    deliveredBy: "Phase 18",
+  },
+  { id: "me", label: "Me", href: "/app/me/profile", status: "planned", deliveredBy: "Phase 10" },
+];
+
+export const ADMIN_NAV: readonly NavItem[] = [
+  { id: "overview", label: "Overview", href: "/admin", status: "planned", deliveredBy: "Phase 21" },
+  {
+    id: "students",
+    label: "Students",
+    href: "/admin/students",
+    status: "planned",
+    deliveredBy: "Phase 8",
+  },
+  {
+    id: "verification",
+    label: "Verification",
+    href: "/admin/verification",
+    status: "planned",
+    deliveredBy: "Phase 13",
+  },
+  {
+    id: "readiness",
+    label: "Readiness",
+    href: "/admin/readiness",
+    status: "planned",
+    deliveredBy: "Phase 16",
+  },
+  {
+    id: "opportunities",
+    label: "Opportunities",
+    href: "/admin/opportunities",
+    status: "planned",
+    deliveredBy: "Phase 18",
+  },
+  { id: "team", label: "Team", href: "/admin/team", status: "planned", deliveredBy: "Phase 21" },
+];
+
+export const HQ_NAV: readonly NavItem[] = [
+  { id: "overview", label: "Overview", href: "/hq", status: "planned", deliveredBy: "Phase 22" },
+  {
+    id: "campuses",
+    label: "Campuses",
+    href: "/hq/campuses",
+    status: "planned",
+    deliveredBy: "Phase 7",
+  },
+  { id: "admins", label: "Admins", href: "/hq/admins", status: "planned", deliveredBy: "Phase 7" },
+  {
+    id: "students",
+    label: "Students",
+    href: "/hq/students",
+    status: "planned",
+    deliveredBy: "Phase 8",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    href: "/hq/settings",
+    status: "planned",
+    deliveredBy: "Phase 7",
+  },
+  { id: "audit", label: "Audit log", href: "/hq/audit", status: "planned", deliveredBy: "Phase 5" },
+];
+
+/** Entries a shell should render: live ones, plus planned ones only when asked (dev gallery). */
+export function visibleNav(
+  items: readonly NavItem[],
+  opts: { includePlanned?: boolean } = {},
+): NavItem[] {
+  return items.filter((item) => item.status === "live" || opts.includePlanned === true);
+}
+
+/** True when `pathname` is the item's route or below it (exact match for zone roots). */
+export function isActive(item: NavItem, pathname: string): boolean {
+  const zoneRoots = ["/app", "/admin", "/hq", "/"];
+  if (zoneRoots.includes(item.href)) return pathname === item.href;
+  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}

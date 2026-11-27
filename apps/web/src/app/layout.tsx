@@ -1,0 +1,46 @@
+import { Geist } from "next/font/google";
+
+import type { Metadata, Viewport } from "next";
+import type { ReactNode } from "react";
+
+import { ThemeSync } from "@/components/theme/theme-sync";
+import { THEME_SCRIPT } from "@/lib/theme";
+
+import "./globals.css";
+
+// Self-hosted by next/font at build time: browsers never contact Google (Next 16 font docs).
+const geistSans = Geist({
+  subsets: ["latin"],
+  variable: "--font-geist-sans",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: "Campus MSOT",
+    template: "%s · Campus MSOT",
+  },
+  description: "The Mirai School of Technology campus portal. Under construction.",
+  applicationName: "Campus MSOT",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+};
+
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    // suppressHydrationWarning: THEME_SCRIPT adds the `dark` class and color-scheme before React
+    // hydrates, so <html> legitimately differs from the server render.
+    <html lang="en" className={geistSans.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="min-h-dvh antialiased">
+        <ThemeSync />
+        {children}
+      </body>
+    </html>
+  );
+}

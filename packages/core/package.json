@@ -1,0 +1,30 @@
+{
+  "name": "@campus-msot/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./auth": "./src/auth/index.ts",
+    "./list": "./src/list/index.ts",
+    "./log": "./src/log/index.ts",
+    "./settings": "./src/settings/index.ts",
+    "./url": "./src/url/index.ts"
+  },
+  "scripts": {
+    "db:seed:prod-bootstrap": "tsx --env-file-if-exists=../../.env scripts/seed-prod-bootstrap.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@campus-msot/db": "workspace:*",
+    "better-auth": "1.7.28",
+    "drizzle-orm": "^0.45.4",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@campus-msot/config": "workspace:*",
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15"
+  }
+}

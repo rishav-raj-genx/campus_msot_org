@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks (format, lint, typecheck, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # Integration tests (Phase 2+). CI-only throwaway credentials, not secrets.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: msot
+          POSTGRES_PASSWORD: msot_ci_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U msot -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CAMPUS_OWNER_PASSWORD: campus_owner_ci_only
+      CAMPUS_APP_PASSWORD: campus_app_ci_only
+      TEST_DATABASE_URL: postgres://campus_app:campus_app_ci_only@localhost:5432/campus_msot_test
+      TEST_DATABASE_URL_MIGRATOR: postgres://campus_owner:campus_owner_ci_only@localhost:5432/campus_msot_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # version comes from package.json "packageManager"
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Same roles and databases as local Compose (service containers cannot mount the init dir).
+      - name: Create campus DB roles and databases
+        run: >-
+          docker exec -i
+          -e CAMPUS_OWNER_PASSWORD -e CAMPUS_APP_PASSWORD
+          ${{ job.services.postgres.id }}
+          psql -U msot -d postgres -v ON_ERROR_STOP=1 -q
+          < infra/docker/postgres/init/01-campus-roles-and-databases.sql
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  e2e:
+    name: E2E (Playwright, desktop + 390 px)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm -F web build
+      - run: pnpm e2e
+        env:
+          CI: "true"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
