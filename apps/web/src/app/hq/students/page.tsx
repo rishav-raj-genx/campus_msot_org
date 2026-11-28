@@ -52,9 +52,14 @@ export default async function HqStudentsPage({
             or the Activation status filter to view deactivated records.
           </p>
         </div>
-        <Link href="/hq/students/new" className={buttonClasses("primary", "sm")}>
-          Add student
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/hq/students/import" className={buttonClasses("secondary", "sm")}>
+            Import CSV
+          </Link>
+          <Link href="/hq/students/new" className={buttonClasses("primary", "sm")}>
+            Add student
+          </Link>
+        </div>
       </div>
 
       <Suspense

@@ -42,6 +42,13 @@ export interface SubmitOptions<R> {
   /** Path to return to after `/reauth` when the action needs fresh authentication. */
   readonly reauthNext?: string;
   readonly redact?: readonly string[];
+  /**
+   * Turn an expected "refused" result (returned, not thrown, so its side effects commit; e.g. a
+   * handle conflict flag) into a form error instead of redirecting.
+   */
+  readonly resultError?: (
+    result: R,
+  ) => { readonly message: string; readonly fieldErrors?: FieldErrors } | null;
 }
 
 /**
@@ -88,5 +95,7 @@ export async function submitForm<S extends z.ZodType, R>(
     }
     throw error;
   }
+  const refused = options.resultError?.(result);
+  if (refused) return errorState(refused.message, formData, redact, refused.fieldErrors ?? {});
   redirect(options.successPath(result));
 }

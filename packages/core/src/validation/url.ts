@@ -1,30 +1,7 @@
 import { z } from "zod";
 
 import { ValidationError } from "../authz/errors";
-import { MAX_EXTERNAL_URL_LENGTH, parseSafeExternalUrl } from "../url";
-
-const EXACT_TRACKING_PARAMS = new Set([
-  "fbclid",
-  "gclid",
-  "dclid",
-  "gbraid",
-  "wbraid",
-  "mc_cid",
-  "mc_eid",
-  "igshid",
-  "msclkid",
-  "yclid",
-  "mkt_tok",
-  "_hsenc",
-  "_hsmi",
-  "ref_src",
-  "ref_url",
-]);
-
-export function isTrackingQueryParam(key: string): boolean {
-  const lower = key.toLowerCase();
-  return lower.startsWith("utm_") || EXACT_TRACKING_PARAMS.has(lower);
-}
+import { isTrackingQueryParam, MAX_EXTERNAL_URL_LENGTH, parseSafeExternalUrl } from "../url";
 
 export type SafeHttpsUrlResult =
   | { readonly ok: true; readonly href: string; readonly url: URL; readonly hostname: string }
@@ -93,4 +70,4 @@ export const safeHttpsUrlSchema = z.string().transform((value, ctx) => {
   return result.href;
 });
 
-export { MAX_EXTERNAL_URL_LENGTH };
+export { isTrackingQueryParam, MAX_EXTERNAL_URL_LENGTH };

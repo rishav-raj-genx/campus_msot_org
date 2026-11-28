@@ -1,15 +1,19 @@
 /**
  * Prompt 6.3 E2E: full student activation through Mailpit with a DEMO roster student.
- * /activate → email → /activate/verify (wrong roll number, then correct) → session → /app.
+ * /activate → email → /activate/verify (wrong roll number, then correct) → session → /app/onboarding.
  */
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { loadServerEnv } from "@campus-msot/config/env";
+import { hashRateLimitKey } from "@campus-msot/core/ratelimit";
 import { assertLocalDisposableDatabase, createDb, createPool, schema } from "@campus-msot/db";
+
+import { editProfileAndVerify } from "./profile-flow";
+import { clearStudentPlatformData } from "./support/platform-cleanup";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -52,7 +56,7 @@ function openDb(owner = false) {
 }
 
 test.describe("student activation (Prompt 6.3)", () => {
-  test("DEMO roster student activates through Mailpit and lands on /app", async ({
+  test("DEMO roster student activates through Mailpit and lands on /app/onboarding", async ({
     page,
   }, testInfo) => {
     test.setTimeout(90_000);
@@ -80,6 +84,20 @@ test.describe("student activation (Prompt 6.3)", () => {
       })
       .returning({ id: schema.student.id });
     if (!student) throw new Error("failed to create DEMO student");
+
+    const [batch] = await db
+      .select({ id: schema.batch.id })
+      .from(schema.batch)
+      .where(eq(schema.batch.campusId, campus.id))
+      .limit(1);
+    if (!batch) throw new Error("Expected seeded batch for activation onboarding trace.");
+    await db.insert(schema.enrolment).values({
+      studentId: student.id,
+      batchId: batch.id,
+      startsOn: "2026-07-01",
+      reason: "admission",
+      isActive: true,
+    });
 
     try {
       await page.setExtraHTTPHeaders({ "x-forwarded-for": clientIp });
@@ -110,13 +128,15 @@ test.describe("student activation (Prompt 6.3)", () => {
         page.getByRole("alert").filter({ hasText: "Verification failed" }),
       ).toBeVisible();
 
-      // 4. The correct roll number activates, signs in and redirects to /app.
+      // 4. The correct roll number activates, signs in and redirects to onboarding (AC-AUTH-03).
       await page.getByLabel(/^Roll number/).fill(rollNo.toLowerCase());
       await page.getByLabel(/^Password/).fill(PASSWORD);
       await page.getByLabel(/^Confirm password/).fill(PASSWORD);
       await page.getByRole("button", { name: "Activate account" }).click();
-      await expect(page).toHaveURL(/\/app$/);
-      await expect(page.getByRole("heading", { level: 1, name: /Welcome,/ })).toBeVisible();
+      await expect(page).toHaveURL(/\/app\/onboarding$/);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Complete your profile" }),
+      ).toBeVisible();
 
       const [activated] = await db
         .select({ status: schema.student.status, userId: schema.student.userId })
@@ -125,11 +145,31 @@ test.describe("student activation (Prompt 6.3)", () => {
       expect(activated?.status).toBe("active");
       expect(activated?.userId).toBeTruthy();
 
-      // 5. Phase 6 trace (A5): /app → Settings → Sign out everywhere.
-      await page
-        .getByRole("link", { name: /^Settings/ })
-        .first()
-        .click();
+      const handle = `demo-act-${suffix}`;
+      await page.getByRole("textbox", { name: /^GitHub/ }).fill(handle);
+      await page.getByLabel(/^LinkedIn/).fill(`linkedin.com/in/${handle}`);
+      await page.getByLabel(/^Resume URL/).fill(`https://drive.google.com/file/d/${suffix}/view`);
+      await page.getByLabel(/^LeetCode/).fill(handle.replaceAll("-", "_"));
+      await page.getByRole("button", { name: "Save and continue" }).click();
+      await expect(page.getByRole("heading", { name: "Step 2: Optional details" })).toBeVisible();
+      await page.getByRole("link", { name: "Skip for now" }).click();
+      await page.getByRole("button", { name: "Finish and open the portal" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: /Welcome,/ })).toBeVisible();
+      const codeforces = testInfo.project.name === "mobile-390" ? "MikeMirzayanov" : "tourist";
+      await editProfileAndVerify(page, testInfo, { email, rollNo, codeforces });
+      const [linked] = await db
+        .select({ handle: schema.externalAccount.handle })
+        .from(schema.externalAccount)
+        .where(
+          and(
+            eq(schema.externalAccount.studentId, student.id),
+            eq(schema.externalAccount.platform, "codeforces"),
+          ),
+        );
+      expect(linked?.handle).toBe(codeforces);
+
+      // 5. Phase 6 trace (A5): Settings (open while the profile is incomplete) → Sign out everywhere.
+      await page.goto("/app/me/settings");
       await expect(page).toHaveURL(/\/app\/me\/settings$/);
       await expect(page.getByText("This device")).toBeVisible();
       await page.getByRole("button", { name: "Sign out everywhere" }).click();
@@ -154,6 +194,17 @@ test.describe("student activation (Prompt 6.3)", () => {
         await db
           .delete(schema.activationToken)
           .where(eq(schema.activationToken.studentId, student.id));
+        await db
+          .delete(schema.fieldVisibilityOverride)
+          .where(eq(schema.fieldVisibilityOverride.studentId, student.id));
+        await clearStudentPlatformData(db, student.id);
+        await db.delete(schema.enrolment).where(eq(schema.enrolment.studentId, student.id));
+        await db
+          .delete(schema.studentProfile)
+          .where(eq(schema.studentProfile.studentId, student.id));
+        await db
+          .delete(schema.rateLimitBucket)
+          .where(eq(schema.rateLimitBucket.key, hashRateLimitKey("profile-save", student.id)));
         await owner.pool.query("DELETE FROM student WHERE id = $1", [student.id]);
         if (row?.userId) {
           await db.delete(schema.session).where(eq(schema.session.userId, row.userId));

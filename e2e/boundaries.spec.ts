@@ -242,9 +242,11 @@ test.describe("Phase 5 route boundaries, public pages, headers, and zone guards"
     const fixture = await provisionFixtureUser({ email, role: "student" });
     try {
       await signInViaLogin(page, email, fixture.clientIp);
-      // Zone home for a student (Phase 5 A5).
-      await expect(page).toHaveURL(/\/app$/);
-      await expect(page.getByRole("heading", { level: 1, name: /Welcome,/ })).toBeVisible();
+      // Zone home for a student (Phase 5 A5); with no profile yet the gate shows onboarding.
+      await expect(page).toHaveURL(/\/app\/onboarding$/);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Complete your profile" }),
+      ).toBeVisible();
 
       for (const forbiddenZone of ["/admin", "/hq"]) {
         await page.goto(forbiddenZone);

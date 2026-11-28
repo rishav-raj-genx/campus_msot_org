@@ -4,13 +4,38 @@ export {
   type DecodedImportFile,
   type ParsedCsvResult,
 } from "./parse";
-export { runDryRunImport, type DryRunImportResult, type RunDryRunImportInput } from "./pipeline";
+export {
+  IMPORT_ACTIVATION_RUNS_PER_HOUR,
+  confirmImportJob,
+  getImportJob,
+  listAllImportJobRows,
+  listImportJobRows,
+  listRecentImportJobs,
+  sendImportActivationEmails,
+  type ConfirmImportInput,
+  type ConfirmImportResult,
+  type ImportActivationOutcome,
+  type ImportJobListItem,
+  type ImportJobRowView,
+  type ImportJobView,
+  type SendImportActivationsInput,
+  type SendImportActivationsResult,
+} from "./jobs";
+export {
+  assertImporterScope,
+  runDryRunImport,
+  type DryRunImportResult,
+  type RunDryRunImportInput,
+} from "./pipeline";
+export { buildImportReportCsv, importRowOutcome, type ImportReportCsv } from "./report";
 export {
   ACADEMIC_IMPORT_COLUMNS,
   HANDLE_IMPORT_COLUMNS,
   STUDENT_IMPORT_CONTRACT,
   STUDENT_ROSTER_ALLOWED_COLUMNS,
   STUDENT_ROSTER_REQUIRED_COLUMNS,
+  applyStudentImportRows,
+  assertStudentImportColumnsAllowed,
   diffStudentImportRows,
   matchExistingStudentsForImport,
   normalizeImportPhone,
@@ -29,11 +54,15 @@ export {
 } from "./student-contract";
 export {
   CLEAR_TOKEN,
+  IMPORT_ACTIVATION_BATCH_LIMIT,
+  IMPORT_CELLS_KEY,
   IMPORT_CONFIRM_WINDOW_MS,
   IMPORT_RETENTION_DAYS,
   ImportFileRejectionError,
   MAX_IMPORT_BYTES,
   MAX_IMPORT_ROWS,
+  type ImportApplyHooks,
+  type ImportApplyResult,
   type ImportContract,
   type ImportFieldCell,
   type ImportFieldDiff,

@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                                                                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overall status** | **Phase 8 PASS.** Phases 1–8 complete: student roster lists (`/admin/students`, `/hq/students`), student CRUD/lifecycle/HQ transfer + 2-tab detail pages, and streaming CSV export framework (`/api/v1/exports/[list].csv`) in place. |
-| **Last updated**   | 2026-11-27 (Phase 8 final audit, Prompt 8.5)                                                                                                                                                                                          |
-| **How to proceed** | Open a **new chat** and paste the **Phase 9 Kickoff prompt (9.1)** from `prompts.md`. Read `PHASE_HANDOFF.md` first.                                                                                                                  |
+|                    |                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------- |
+| **Overall status** | **Phases 1–12 PASS.** GitHub ownership, live sync and Open Source Tracker final acceptance are verified. |
+| **Last updated**   | 2026-11-28 (Phase 12, Prompt 12.6 implementation and final audit)                                        |
+| **How to proceed** | Start Phase 13 in a fresh chat using its Phase Kickoff prompt. See `PHASE_HANDOFF.md`.                   |
 
 ## Phase list
 
@@ -18,10 +18,10 @@
 | 6   | Student activation and session management                  | **PASS**    | M    |
 | 7   | HQ structure and admin management                          | **PASS**    | M    |
 | 8   | Student records management and CSV export framework        | **PASS**    | M    |
-| 9   | Student CSV import                                         | NOT STARTED | M    |
-| 10  | Onboarding gate and profile editing                        | NOT STARTED | M    |
-| 11  | Integration framework, worker and Codeforces               | NOT STARTED | M    |
-| 12  | GitHub integration and Open Source Tracker                 | NOT STARTED | L    |
+| 9   | Student CSV import                                         | **PASS**    | M    |
+| 10  | Onboarding gate and profile editing                        | **PASS**    | M    |
+| 11  | Integration framework, worker and Codeforces               | **PASS**    | M    |
+| 12  | GitHub integration and Open Source Tracker                 | **PASS**    | L    |
 | 13  | Work items, verification queue and notifications           | NOT STARTED | L    |
 | 14  | Manual platform stats and programming leaderboards         | NOT STARTED | M    |
 | 15  | Academic records and assessment scores                     | NOT STARTED | L    |
@@ -43,6 +43,265 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 12: GitHub integration and Open Source Tracker (PASS, 2026-11-28)
+
+The credential blocker is resolved. `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` and `GITHUB_SYNC_TOKEN` are present locally; no secret values are recorded. Owner-approved accounts: `rishav-raj-genx`, `Divyanshgupta2580`. Owner completed real no-scope OAuth for `rishav-raj-genx` on 2026-11-28; the DB stores ID/login/verification time and zero GitHub tokens.
+
+Prompts 12.2–12.5 are implemented: custom OAuth/state/PKCE/unlink/audits; migrations 0016–0018; authenticated GraphQL/REST sync and worker/canary; versioned policy/classification/metrics; student/admin/HQ tracker, detail/chart, disqualification, student tab and scoped Phase 8 CSV lists. No readiness scoring or directory work was added.
+
+Live initial/incremental worker syncs: `rishav-raj-genx` 53 distinct PRs, 874 contributions, 0 restricted; `Divyanshgupta2580` 24 distinct PRs, 681 contributions, 192 restricted. Incremental runs leave the PR totals unchanged without duplicates. The first account is ownership verified (51 qualifying, 24 merged external verified); the second remains unverified and its PRs do not qualify. [Durable live evidence](docs/reports/phase-12-live-sync.json).
+
+Final validation: DB reset/migrate/DEMO seed and CHECKS exit 0; **82 files / 966 tests**; generated AUTHZ **13/13**, including a run with all GitHub credential variables blank; broad E2E **108 passed / two existing gallery skips** (6.3 minutes). Both live Codeforces traces pass. Desktop/mobile OSS traces pass; no Phase 12 test is skipped. The compiled worker's final incremental sync and real GitHub canary passed, followed by heartbeat and graceful shutdown. DB/log/file scans found no persisted GitHub tokens or exposed credentials; private repository rows 0, active policies 1, public tables 39. Whitespace and JSON checks pass.
+
+| Prompt | Final result / evidence                                                                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| 12.1   | Phase 11 reverified; local OAuth variables and sync token present; both account approvals retained.                         |
+| 12.2   | Real owner OAuth for `rishav-raj-genx`; no token stored. Mock exchange/state/mismatch/conflict/unlink and audit tests pass. |
+| 12.3   | Real two-account sync/fixtures; 2,500-result split, pagination, error mapping and repeated-sync dedup tests pass.           |
+| 12.4   | Rules 1–9 / AC-OSS-03 and metric/reclassification tests pass.                                                               |
+| 12.5   | AC-OSS-01/02; scoped tracker/detail/admin/HQ/exports, desktop and mobile mutation trace pass.                               |
+| 12.6   | All P12-AC-1…6 pass; report and Phase 16 metric handoff complete.                                                           |
+
+**Credential setup per environment:** create a dedicated no-scope OAuth App for each environment. Local callback: `http://localhost:3000/api/v1/integrations/github/callback`; staging/production callback: that environment's HTTPS `APP_BASE_URL` plus `/api/v1/integrations/github/callback`. Store `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` and either `GITHUB_SYNC_TOKEN` (tested public-read path) or all of `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` only in `.env`/environment secrets. App variables are optional when the sync token is selected. Register/rotate and live-validate each environment before deployment; full steps and official sources are in the linked audit. No deployment was performed.
+
+[Full audit and credential setup per environment](docs/reports/phase-12-prompt-12.6.md). Retain additive schema/PR/policy data on application rollback; stop/drain affected queues and use reviewed forward repairs. Never reset the local DB after owner verification without intentionally repeating it. No deployment or commit performed. **Phase 13 is READY. No local owner input remains.**
+
+### Phase 11: Integration framework, worker and Codeforces (PASS, 2026-11-28)
+
+| Prompt | Result          | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 11.1   | READY           | Phase 10 reverified in this chat: CHECKS and DB-CHECKS 69 files / 872 tests, AUTHZ 13/13, E2E 100 passed / 2 existing skips. Branch and HEAD matched the handoff; no files changed during kickoff. Read the required plan sections, ADRs and official Codeforces API help. Registry pg-boss version: 12.40.0.                                                                                                                                                                                                                                                                                                                                                                         |
+| 11.2   | Complete        | Five real PostgreSQL worker tests pass, including retries, queued/active singleton prevention, transactional rollback, conflicting rerun recovery and Mailpit delivery. HQ jobs, action/route AUTHZ and desktop/390 px browser journeys pass.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 11.3   | Complete        | 11.2 re-verified first (DB-CHECKS exit 0; CHECKS 70 files / 877 tests; AUTHZ 13/13). Delivered: migration `0014` (`platform_sync_state`, `coding_metrics_current`, `coding_metrics_history`, `adapter_health`), `@campus-msot/integrations` (HTTP client, `PlatformAdapter`/`AdapterResult`, sync-state machine, DataState mapping, canary convention), `@campus-msot/core/sync` (persistence, stale sweep, canary outcome), `sync.stale_sweep` job, shared mapping in `DataStateBadge`, adapter health on `/hq/jobs`. DB-CHECKS exit 0; CHECKS 73 files / 902 tests; AUTHZ 13/13; drizzle-kit check ok; live worker probe registered `sync.stale_sweep` (`5 * * * *`, Asia/Kolkata). |
+| 11.4   | Complete        | Official Codeforces adapter, global limiter, transactional batch/detail/canary jobs, link validation, own profile card, audited/scoped rolling-hour resync, first-sync/handle lifecycle. Real API run: 32 responses for tourist and MikeMirzayanov; real final full-method worker canary healthy. CHECKS and DB-CHECKS 76 files / 928 tests; AUTHZ 13/13; E2E 104 passed / 2 existing skips. See [full evidence and actual stdout](docs/reports/phase-11-prompt-11.4.md).                                                                                                                                                                                                             |
+| 11.5   | Complete / PASS | Full diff and P11-AC-1…6 audit; repaired all-queue HQ re-run, runtime HTTP logging, superseded-attempt persistence and retry user-info freshness. CHECKS / DB-CHECKS: 76 files / 931 tests each; AUTHZ 13/13; E2E 106 passed / 2 existing gallery skips. Both desktop/mobile real link → sync → Updated → simulated failure retaining old values → real canary traces passed. Schedules/heartbeat and graceful worker shutdown observed; no secrets, later-phase implementation or commits. [Final report with exact live stdout](docs/reports/phase-11-prompt-11.5.md).                                                                                                              |
+
+**Prompt 11.4 evidence and recovery:** [Complete report](docs/reports/phase-11-prompt-11.4.md), including verbatim live stdout, failure/repair evidence, final gate counts, dependency rationale and migration recovery. Migration 0015 expands current/history metrics with max rank and last contest delta, plus per-account accepted-key cursors and a shared provider clock. Retain these additive structures on code rollback; stop/drain Codeforces jobs first. Only disposable local databases were reset. All work remains uncommitted on main; no staging, push, deployment or non-local DB operation. **Historical 11.4 handoff: superseded by the passing 11.5 audit below.**
+
+**Final audit evidence and readiness:** [Prompt 11.5 report](docs/reports/phase-11-prompt-11.5.md) contains repairs, regression/failure history, P11-AC-1…6 evidence, original 32-response live recording stdout, both current live browser outputs, canary health and persisted IST schedules/worker shutdown. No failing check was waived. The two skips are existing duplicate mobile gallery scenarios; Phase 11 browser coverage passed on both projects. NULL ratings display “Not available”; genuine zero contests stay zero. Last-good values/cursor/timestamps survive the simulated 503. The full suite covers rejected forged student targets, another-campus admin 404, scoped quotas/audits and non-Super Admin HQ denial.
+
+**Final setup/recovery:** only guarded disposable dev reset, migrate and DEMO seed; no audit migration. Retain additive 0013–0015 schema and history/cursors on application rollback; stop/drain affected queues first. Runtime remains DML-only. No external dependency added by 11.5 (one existing workspace dev reference). All inherited changes remain unstaged/uncommitted. No owner input blocks Phase 11. **Ready for Phase 12 in a new chat**, subject to its own GitHub credential/ownership prerequisites; no Phase 12 work has started.
+
+**Delivered in Prompt 11.2:**
+
+- `packages/db/src/jobs.ts`: pg-boss schema migration through the existing owner-only migration entry point, explicit `email.send` creation and runtime DML grants. The guarded disposable reset now clears queue storage too. Runtime processes disable schema creation/migration and automatic reindex DDL.
+- `packages/core/src/jobs`: a transaction-bound `enqueue(tx, "email.send", data)` using `fromDrizzle`; validated ID-only payloads; keyed exclusive queues; four retries after the initial attempt; 30-second base backoff, 30-minute cap; a typed registration convention with optional Asia/Kolkata cron and terminal-handler failure callback. Returned `null` means a duplicate was rejected.
+- `apps/worker`: compiled production bootstrap, registration, structured safe logs, 15-second persisted heartbeat, bounded graceful shutdown and repeated-signal handling. Live child probes exited 0 with `worker.started`, `worker.shutdown`, `worker.stopped`; a longer probe also observed `worker.heartbeat`. Final Playwright teardown persisted `stopped_at`.
+- Bulk activation now enqueues at most 500 per request and keeps the five-runs-per-admin/hour limit. The existing import action/report contract distinguishes `queued`, `sent`, `failed`, `rate_limited`, `skipped`; it never claims delivery at enqueue time. The worker locks and rechecks the row/student, uses the Phase 6 token/mail flow, preserves recorded successes, and skips students no longer eligible or transferred away.
+- `/hq/jobs`: Super Admin policy plus branded scope, queue counts by state, bounded recent runs and a separate recent-failure list, worker heartbeat states, safe reasons, audited failed-job reruns, loading/error/empty states and the truthful "No adapters registered" placeholder. Rerun conflicts become a form error without poisoning the transaction. Queue scrolling is keyboard accessible at 390 px.
+- AUTHZ manifest/matrix/probes, HQ navigation, queued-import browser assertions, a jobs E2E journey, worker-aware Playwright lifecycle and local-service CI setup. Hosted CI was not executed in this uncommitted session.
+
+**Actual command evidence:**
+
+| Command                                                                       | Result                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose up -d`                                                        | Postgres and Mailpit running.                                                                                                                                                                                                       |
+| `pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev && pnpm test`     | Exit 0; fresh local dev schema including 0013 and pg-boss, 300 DEMO students; 70 files / 876 tests passed. The additional rerun-conflict regression was added afterwards and is included in the 877-test final CHECKS result below. |
+| `pnpm db:reset:local --test`                                                  | Exit 0; guarded fresh test schema; subsequent test global setup rebuilt application and pg-boss storage successfully.                                                                                                               |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build` | Final exit 0; 70 files / 877 tests; web and worker builds pass.                                                                                                                                                                     |
+| `pnpm test:authz`                                                             | Exit 0; 13/13, including real `jobs.retry` probes and the `/hq/jobs` loader across the nine canonical viewers.                                                                                                                      |
+| `pnpm e2e`                                                                    | Exit 0; 102 passed, 2 existing duplicate mobile-gallery skips; desktop, 390 px and production. Both import journeys delivered 57 emails via the real worker and Mailpit before asserting report outcomes.                           |
+| `pnpm e2e e2e/jobs.spec.ts`                                                   | Final post-shutdown-change exit 0; 2/2 desktop and mobile. Last worker heartbeat row has `stopped_at` set.                                                                                                                          |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                              | Exit 0; migration metadata consistent.                                                                                                                                                                                              |
+| Local hygiene                                                                 | `git diff --check` clean; no detected environment-secret values/private-key blocks in changed/untracked files. No commits, staging, pushes, deployments or non-local DB operations.                                                 |
+
+**Dependencies and implementation decisions:** pg-boss **12.40.0** (MIT) implements ADR-0004 and was the current registry release checked at kickoff. Its maintained upstream documentation/types at that tag were used for queue policies, workers, transactions, schedules and retries. `@opentelemetry/api` **1.9.0** (Apache-2.0) satisfies its peer API; no telemetry SDK/exporter was added. Existing DB/auth/mail dependencies were made explicit in the worker because its production bundle externalizes third-party imports. Node minimum is now **22.12**, matching pg-boss; development/CI stay on Node 24. Sources: [pg-boss package](https://github.com/timgit/pg-boss/blob/12.40.0/package.json), [API docs](https://github.com/timgit/pg-boss/tree/12.40.0/docs/api), [OpenTelemetry API licence](https://github.com/open-telemetry/opentelemetry-js/blob/api/v1.9.0/api/LICENSE).
+
+**Repairs and validation boundaries:** browser testing caught Next action metadata being rejected by the strict rerun schema, a missing keyboard focus target on the scroll container and a login-navigation race in the new test; these were repaired and rerun. Worker retry tests drive the actual Postgres retry state with pg-boss's test clock. Recorded SMTP success prevents ordinary replay, but a crash after SMTP acceptance and before DB commit can still duplicate mail; no exactly-once SMTP guarantee is claimed. Native manual rerun grants one extra attempt and is audited. No real production cron job is invented for the on-demand email queue; the schedule convention is exercised against Postgres.
+
+**Migration/recovery:** `0013_amused_robbie_robertson.sql` adds the heartbeat table and expands the import-row outcome check; retain both when rolling application code back and drain email jobs before reverting queue-aware code. pg-boss storage is managed by the pinned library through `pnpm db:migrate`; do not drop operational queue data to roll back an application. Local reset remains guarded to disposable local dev/test databases only.
+
+**Historical 11.2 scope/next gate (superseded by 11.5 above):** Prompt 11.2's singleton, retry and queued-email gate is met. The whole phase remains NOT PASS. `platform_sync_state`, metrics, the HTTP client, adapter health/canaries and Codeforces belong to 11.3–11.4. The onboarding first-sync hook remains intentionally unwired until 11.4. No owner input blocks Prompt 11.3.
+
+### Phase 10: Onboarding gate and profile editing (PASS, 2026-11-27)
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10.1   | READY  | Phase 9 re-verified 2026-11-27: DB-CHECKS exit 0; CHECKS exit 0 (65 files / 775 tests, build ok); AUTHZ 11/11; E2E 98 passed, 2 skipped. git state matched the handoff.                                                                                                                                                                                                                                                                                                                                                                                               |
+| 10.2   | Done   | `packages/core/src/profiles/normalize.ts` (+80 table-driven tests); `dal/external-accounts.ts` (+4 integration tests); migration `0011_handle_conflict.sql`; import handle columns (`imports.test.ts`, `imports.int.test.ts` handle test); `lib/handle-actions.ts` (`handle.link`, `handle.unlink`, `student.handle_correct` audited as `student.update`, `handle.conflict_resolve`); Profile-tab handles panel; matrix rows, `handle-probes.ts`, cross-campus 404 test. CHECKS exit 0 (67 files / 861 tests); AUTHZ 12/12; DB-CHECKS exit 0; `drizzle-kit check` ok. |
+
+Prompts 10.3, 10.4 and 10.5 are complete. The rows above preserve the earlier kickoff and 10.2 evidence; final verification below supersedes those counts.
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                                                                                                                   |
+| ------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10.3   | Done   | `dal/onboarding.ts`, `onboarding-actions.ts`, `/app/onboarding`, `member-gate.ts`, viewer completeness and real member DAL gate; five onboarding integration tests plus incomplete-student AUTHZ cases. Activation and onboarding journeys pass on desktop and 390 px.                                                     |
+| 10.4   | Done   | `/app/me/profile`; shared profile fields and member preview; `profiles/edit.ts` strict schema; four acceptance integration tests; registry-validated `field_visibility_override`; shared DB-backed save limit; late Codeforces addition and sharing changes persisted and verified in E2E. AC-PROF-01 and AC-AUTH-04 pass. |
+| 10.5   | PASS   | Full regression gates below; source/diff and privacy review; redirect, handle-race and conflict-response privacy repairs; latest handoff written. No commits, pushes or deployment.                                                                                                                                        |
+
+#### Acceptance evidence (P10-AC-1–6)
+
+| Criterion | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P10-AC-1  | PASS   | `profiles/normalize.test.ts`: 80 cases covering valid variants, canonical URLs, wrong platforms/paths, tracking removal and safe HTTPS resume/portfolio links. Codeforces validation is pattern-only in this phase.                                                                                                                                                                                                                                                                                                                                          |
+| P10-AC-2  | PASS   | `dal/external-accounts.int.test.ts`: five tests cover uniqueness, history, unverified GitHub, conflict flags and scoped correction, including a real two-connection race. A losing claim keeps its prior accounts and GitHub mirror; batch changes roll back while the conflict flag persists.                                                                                                                                                                                                                                                               |
+| P10-AC-3  | PASS   | Real required fields plus `profile_completed_at` open the gate; incomplete member DAL scopes throw `ProfileIncompleteError`; practice and settings remain open. Activation → onboarding → required links → optional skipped → `/app` passes in both browser projects. The typed first-sync hook has no fabricated queue behavior.                                                                                                                                                                                                                            |
+| P10-AC-4  | PASS   | `apps/web/test/authz/profile.int.test.ts`: strict locked-field tampering leaves roster/profile/handle rows unchanged; Codeforces added after completion; member preview has no private keys/values; persisted opt-in, opt-out and narrowing; invalid widening refused; bio/skills/link limits; 30 saves, refusal of save 31, independent students and next-hour recovery. Onboarding and direct handle actions cannot bypass the shared limit. E2E covers save errors, reload persistence, sharing, accessibility, field geometry and screenshots at 390 px. |
+| P10-AC-5  | PASS   | Import handle columns use the profile normalizers; the import integration test covers create/change/clear/conflict and apply. AUTHZ verifies audited own-campus correction and other-campus 404 with no account change.                                                                                                                                                                                                                                                                                                                                      |
+| P10-AC-6  | PASS   | CHECKS, fresh DB-CHECKS, AUTHZ and complete E2E all pass, as recorded below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+#### Final commands and actual results
+
+| Command                                                                       | Actual result                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose up -d`                                                        | Local Postgres and Mailpit running/healthy.                                                                                                                                                             |
+| `pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev && pnpm test`     | Exit 0; disposable local dev DB recreated, migrations through 0012 applied, 300 DEMO students seeded; **69 files / 872 tests passed**.                                                                  |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build` | Exit 0; **69 files / 872 tests passed**; web and worker builds pass; production route inventory includes onboarding and Edit Profile.                                                                   |
+| `pnpm test:authz`                                                             | Exit 0; **13/13 tests passed**. The harness enforces complete coverage of registered actions/routes and exercises all nine viewer fixtures. Includes conflict-response forbidden-key regression.        |
+| `pnpm e2e`                                                                    | Exit 0; **100 passed, 2 skipped**, desktop Chromium, mobile 390 px and production. The two existing skips run screenshot-all-widths and keyboard paths once on desktop; no acceptance test was skipped. |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                              | Exit 0; migration metadata consistent.                                                                                                                                                                  |
+| `git diff --check` and local secret scan                                      | No whitespace errors; no detected environment-secret values or private-key patterns in changed/untracked files. Only `.env.example` is tracked.                                                         |
+
+#### Repairs, scope and recovery
+
+- The initial 10.3 browser precheck failed on both viewports: Server Action forwarding could retain `x-pathname` from the originating page and leave onboarding blank. The member layout now checks identity, pages pass their own fixed route to `checkMemberZoneAccess`, and DAL scopes independently enforce completion. Both prechecks and final full journeys pass.
+- Complete Edit Profile uses shared validators and one transaction for all fields/handles. Roster, academic, role, review and rating fields have no write controls; the strict server schema rejects injected fields. Placeholder managed values are explicitly unavailable, never fabricated.
+- Sharing persists qualified registry keys; only narrowing or an explicit registry opt-in is accepted. Explicit narrowing takes precedence over the legacy resume boolean. Preview applies member projection to profile fields, campus association and platform links.
+- Migration `0012_opposite_tarot.sql` expands the existing field-key constraint to accept underscores in qualified registry entities such as `student_profile.resumeUrl`; it changes no student data. **Recovery:** an application rollback may retain the expanded constraint. Do not restore the narrower constraint until any qualified keys incompatible with it have been migrated. Migration 0011's handle-conflict recovery is documented in its SQL; keep both additive changes when rolling application code back.
+- All self-service profile save paths use one per-student fixed hourly bucket. Student row locking gives handle changes, completion and rate limiting a consistent lock order. Completion is serialized before invoking the first-sync hook.
+- The final audit repaired a concurrent-handle partial-write path and removed the other student's holder identity/roll number from self-service conflict responses. Admin conflict resolution retains its scoped data.
+- Parallel local E2E runs repeatedly reloaded shared dev pages and were interrupted. A full serial run then exposed two obsolete President dashboard assertions (98 passed, 2 failed, 2 existing skips). They now assert onboarding for an incomplete student; Playwright uses one worker locally, matching CI. The final standard `pnpm e2e` run passes 100/2.
+- No dependencies added. No student file-upload controls/endpoints, GitHub OAuth, live platform fetching, member directory, later-phase features, TODOs or debug logging were added. The existing admin roster CSV upload remains in scope from Phase 9. DEMO/test data only. Existing non-failing pg deprecation and jsdom canvas warnings do not replace the real browser accessibility checks.
+- Existing uncommitted Phase 9/10 work was retained and verified. No Git operations changed the index or history.
+
+**Open issues / owner inputs:** none blocking Phase 10 or the Phase 11 kickoff. Production roster/domain inputs remain a later deployment prerequisite; no production operation was performed.
+
+**Next:** start Phase 11 in a new chat using Prompt 11.1; read `PHASE_HANDOFF.md` first.
+
+### Phase 9: Student CSV import (PASS, 2026-11-27)
+
+Prompt 9.1 was run by the owner in another tool; 9.2 code had been committed (`1051932`) without a
+report. 9.2 was verified and repaired, and 9.3 and 9.4 were done, in one Claude Code chat.
+
+**Prompts completed (evidence).**
+
+| Prompt | Result | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1    | READY  | Owner ran the kickoff; Phase 8 PASS re-verified here (re-audit entry below).                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 9.2    | Done   | Existing `0008`/`0009` migrations and `packages/core/src/imports/` verified against plan.md §9.11, §14.1.1, §14.1.2. Repaired: every copy of an in-file duplicate is rejected (rows listed); a roll number on the importing campus matches even if another campus reuses it; a `phone` column from a President/VP rejects the whole file (new `assertColumnsAllowed` contract hook) instead of being silently dropped. `imports.test.ts`, `imports.int.test.ts` (AC-IMP-01, AC-IMP-02). |
+| 9.3    | Done   | `jobs.ts` (`getImportJob`, `listImportJobRows`, `listRecentImportJobs`, `confirmImportJob`, `sendImportActivationEmails`), `report.ts`, `applyStudentImportRows`, migration `0010`, `lib/import-actions.ts` (`import.dry_run`, `import.apply`, `import.activation_send`), `GET /api/v1/imports/[jobId]/report`, `/admin/students/import`, `/hq/students/import`, `/admin/imports/[jobId]`, `/hq/imports/[jobId]`, matrix rows + `import-probes.ts`, `e2e/students-import.spec.ts`.      |
+| 9.4    | PASS   | Audit A1–A13 below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+**Acceptance criteria.**
+
+| ID      | Met | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P9-AC-1 | Yes | `parse.ts`: strict UTF-8 (BOM stripped, CR/CRLF normalised, non-UTF-8 and NUL rejected with guidance), ≤ 2 MB (server action limit raised to 3 MB for multipart overhead; parser enforces 2 MB), ≤ 5,000 rows, in-memory parse. Only `file_sha256`, the summary and per-row parsed cells/plan are stored (`import_job`, `import_job_row`); no file is written anywhere. Missing/unknown/duplicate headers reported; academic columns → whole-file rejection with the Phase 15 message; handle columns → "available after Phase 10" (`imports.test.ts`). |
+| P9-AC-2 | Yes | `student-contract.ts` + fixture in `imports.int.test.ts`: other-campus roll rejected, empty = no change, `__CLEAR__` clears (diff `kind: "clear"`), year → batch via `batch_session_year` of the campus and current session, section must exist in that batch, allowed student domain, DB and in-file uniqueness, campus roll pattern, configured tracks.                                                                                                                                                                                               |
+| P9-AC-3 | Yes | Dry run writes nothing to `student`/`enrolment` (AC-IMP-01). Preview: counts, filterable rows, diffs, row-level reasons, paging. Confirm within 24 h (else `expired`), re-validates the stored cells against the current DB (any change → `failed`, rows listed), applies in one savepoint (forced failure after row 2 rolls back rows 1–2, job `failed` with reason), audits `import.apply` with counts. Report CSV (BOM, formula escaping). AC-IMP-02 covered.                                                                                        |
+| P9-AC-4 | Yes | Checkbox off by default; `sendImportActivationEmails`: Phase 6 token flow (`resendStudentActivationForAdmin`, per-email limit), ≤ 500 per run, 5 runs per admin per hour, per-row outcome (`sent`/`failed`/`rate_limited`) in `import_job_row` and in the report; "Send activation emails" button sends the rest.                                                                                                                                                                                                                                       |
+| P9-AC-5 | Yes | Campus admins import only into their grant's campus (`scopeFor("imports")` refuses another campus: 403 + `authz.denied`); HQ chooses the campus. Jobs are campus-scoped: another campus's job id is 404 for the page, confirm, emails and report (matrix test "student CSV import (9.3)").                                                                                                                                                                                                                                                              |
+| P9-AC-6 | Yes | CHECKS, DB-CHECKS, E2E and AUTHZ pass (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+**Deliverables.**
+
+- Database: `0010_import_row_activation.sql` (expand-only: `import_job_row.activation_outcome`, `activation_attempted_at`, check constraint). Rollback: `ALTER TABLE import_job_row DROP CONSTRAINT import_job_row_activation_outcome_check, DROP COLUMN activation_outcome, DROP COLUMN activation_attempted_at;` (no other object depends on them).
+- Core: `imports/{types,parse,pipeline,student-contract,jobs,report,index}.ts`.
+- Web: `lib/{import-actions,imports-page,api-import-report}.ts`, `components/imports/{import-forms,import-job-view,import-upload-view}.tsx`, the four pages, the report route, "Import CSV" links on both student lists, `next.config.ts` `serverActions.bodySizeLimit: "3mb"`.
+- Authz: 4 page routes + `api.imports.report` in `ROUTE_MANIFEST`; matrix rows for the 3 actions and 5 routes; real probes.
+- Tests: `imports.test.ts` (9), `imports.int.test.ts` (10: dry run, scope, apply, rollback, expiry, stale preview, scope 404, report, activation, rate limit), matrix test, `e2e/students-import.spec.ts`.
+
+**Commands and results (final audit run, 2026-11-27).**
+
+| Command                                                                     | Result                                                                        |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| DB-CHECKS (`db:reset:local && db:migrate && db:seed:dev`, then `pnpm test`) | exit 0; migrations `0000`–`0010`; seed ok                                     |
+| CHECKS (`format:check && lint && typecheck && test && build`)               | exit 0; `65` files / `775` tests; build ok                                    |
+| `pnpm test:authz`                                                           | exit 0; `1` file / `11` tests                                                 |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                            | "Everything's fine"                                                           |
+| `pnpm e2e`                                                                  | exit 0; `98` passed, `2` skipped (desktop-only gallery tests in `mobile-390`) |
+
+**A5 trace** (`e2e/students-import.spec.ts`, desktop and 390 px): a campus admin uploads a 60-row DEMO
+file with 3 bad rows (outside domain, unmapped year, unknown section) → preview shows 57 new, 3
+rejected with reasons, 2 pages, nothing written → confirm with emails → 57 `invited` students with one
+active enrolment each, "57 sent" → report CSV has 60 rows → a DEMO student opens the Mailpit link and
+activates (lands on `/app`, student `active`).
+
+**A6 denials:** campus J admin: G job page 404, confirm 404, emails 404, report 404, upload naming
+campus G 403; students and anonymous denied on every import action and the report (matrix);
+academic columns rejected for everyone (Phase 15 message).
+
+**A7/A9/A10 scans:** no file storage paths (only `file_sha256` + parsed rows in the DB); 0 TODOs;
+error messages reworded to say what to do (malformed line, unmapped year, ambiguous year map, unknown
+section lists the valid ones, roll format shows the pattern, too many rows); academic and handle
+columns still rejected with the planned messages; fixtures use DEMO names and `.test`/`.example`
+domains only.
+
+**Known defects.** None open.
+
+**Decisions and deviations.**
+
+- Each `import_job_row.parsed` also stores the row's parsed cells (`cells`), so Confirm can re-validate
+  against the current DB. These are parsed rows, not the file (plan.md §14.1.1).
+- Confirm refuses to apply if the re-validated plan differs from the preview (rather than silently
+  applying a different plan); the job is marked `failed` with the rows that changed.
+- A President/VP (`campus_admin_student`) may not use the `phone` column (whole-file rejection),
+  matching the Phase 8 field ceiling for phone.
+- Upload audit `import.dry_run` and `import.activation_send` were added beyond plan.md §14.3's
+  `import.apply`; the report download is audited as `export.csv` (`list_key: "imports.report"`).
+- Activation emails run inline (≤ 500 per run); Phase 11 moves them to the worker queue.
+
+**Dependencies (G10).** `csv-parse` (added with the 9.2 code): MIT, maintained by the same project as
+`csv-stringify` (already used), no install scripts, used only in `packages/core/src/imports/parse.ts`.
+
+**Owner inputs needed before production.** **OQ-03** (roll-number formats per campus and real roster
+files) is required before production imports. OQ-01, OQ-02b, OQ-11 carried forward.
+
+**Setup / migration actions.** `pnpm db:migrate` (applies `0010`).
+
+**Next phase.** Phase 10, Onboarding gate and profile editing. Prerequisites: Phase 9 PASS (met).
+
+### Re-audit of Phases 7 and 8 (Claude Code, 2026-11-27)
+
+Phases 7 and 8 were built and audited in another tool (Prompts 7.5 and 8.5 below). Both audits were
+re-run here under G1 against commit `1051932` because the recorded results could not be trusted as-is.
+**Result: Phase 7 PASS, Phase 8 PASS.** No defects needed repair; no code was changed.
+
+**Commands and results (re-audit run).**
+
+| Command                                                                | Result                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose ps`                                                    | db and mailpit healthy                                                                                                                                                                                                                          |
+| DB-CHECKS (`db:reset:local && db:migrate && db:seed:dev`), then CHECKS | exit 0; migrations `0000`–`0009`; prettier, eslint, typecheck clean; `65` files / `766` tests passed; build ok                                                                                                                                  |
+| `pnpm test:authz`                                                      | exit 0; `1` file / `10` tests                                                                                                                                                                                                                   |
+| `pnpm e2e`                                                             | exit 0; `96` passed, `2` skipped (desktop-only gallery tests in `mobile-390`)                                                                                                                                                                   |
+| `pnpm -F @campus-msot/db exec drizzle-kit check`                       | "Everything's fine"                                                                                                                                                                                                                             |
+| `audit_log` after E2E (dev DB)                                         | rows for `campus.create`, `session.create`, `batch.create`, `section.create`, `role.assign`, `role.invite_accepted`, `role.revoke`, `settings.update`, `student.{create,update,deactivate,reactivate,resend_activation,transfer}`, `export.csv` |
+
+**What was checked.**
+
+- **A2/A3 code review.** `dal/hq-structure.ts` (archive blockers for active/invited students and active
+  grants, slug immutable once any student exists, session-current proposal applied only on confirm);
+  `dal/hq-admins.ts` (same-campus active student only, one active grant per user plus DB partial unique
+  index, self-change refused, staff domain or audited exception, revoke keeps student, staff disabled
+  with sessions and invite links revoked, mail failure rolls back); `hq-*-actions.ts` (Super Admin
+  `can()` + 15-minute fresh auth for `role.*` and `settings.*`); `dal/students.ts` and
+  `dal/student-management.ts` (SQL-level `campusCondition` scope, `?campusId=` tamper → 403,
+  out-of-scope ids → 404, deactivated excluded by default); `exports/*` + `lib/api-exports.ts` (same
+  query and Scope without pagination, audience-filtered columns, BOM, IST offsets, formula escaping,
+  `export.csv` audit with row count).
+- **A5 traces** are exercised end to end by `e2e/hq-campuses.spec.ts` ("DEMO Pune" campus, session,
+  batch, section), `e2e/hq-admins.spec.ts` (President assign/revoke, staff invite → Mailpit → accept),
+  `e2e/hq-settings.spec.ts` (domains), `e2e/students-{list,crud,export}.spec.ts` (filter, add, edit,
+  deactivate, export, HQ transfer between DEMO campuses).
+- **A6 denials:** the AUTHZ matrix covers every action key registered in `apps/web/src/lib/*` (31 keys,
+  none missing) across all actors; self-revocation, cross-campus President and archive-with-students are
+  covered in `hq-admins.int.test.ts` and `hq-structure.int.test.ts`.
+- **A7:** every `webAction`/`routeHandler` in the new action files has an `audit` config; 0 TODOs or
+  placeholder tabs; zero-student empty state present; `/admin` and `/hq` have `loading.tsx`, the root
+  `error.tsx` covers errors.
+- **A9/A10:** no privacy field editor, audit viewer, scoring UI, import UI, PDF or later-phase tabs
+  (only honest "arrives in Phase N" text). No secrets or real personal data in tracked files; test
+  passwords and `.test` / `.example` addresses are synthetic.
+- The Phase 4/5 re-audit warning "deactivation flows must call `revokeAllSessionsForUser`" is now met
+  (`deactivateStudent`, `revokeAdminGrant`).
+
+**Accepted with warnings (not blocking P7/P8 criteria).**
+
+- `executeCsvExport` loads every matching row before applying the 50,000-row cap. It is correct, but a
+  very large campus would be held in memory first. Querying `maxRows + 1` would be cheaper (Phase 23/24).
+- **Phase 9 state (resolved):** the unreported 9.2 code was verified and repaired in this chat; see the
+  Phase 9 entry above.
 
 ### Phase 8: Student records management and CSV export framework (PASS, 2026-11-27)
 

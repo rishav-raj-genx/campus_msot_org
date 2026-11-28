@@ -160,10 +160,17 @@ export const importJobRow = pgTable(
     errors: jsonb("errors").$type<ImportJobRowErrorJson[]>().notNull().default([]),
     parsed: jsonb("parsed").$type<Record<string, unknown>>().notNull().default({}),
     diff: jsonb("diff").$type<ImportJobRowDiffJson[]>().notNull().default([]),
+    /** Bulk activation email outcome for created rows (Prompt 9.3): sent, failed or rate_limited. */
+    activationOutcome: text("activation_outcome"),
+    activationAttemptedAt: timestamptz("activation_attempted_at"),
     ...timestamps(),
   },
   (t) => [
     unique("import_job_row_job_row_no_key").on(t.jobId, t.rowNo),
+    check(
+      "import_job_row_activation_outcome_check",
+      sql`${t.activationOutcome} IS NULL OR ${t.activationOutcome} IN ('queued', 'sent', 'failed', 'rate_limited', 'skipped')`,
+    ),
     index("import_job_row_job_action_idx").on(t.jobId, t.action),
     index("import_job_row_target_student_idx").on(t.targetStudentId),
     check("import_job_row_row_no_check", sql`${t.rowNo} >= 1`),
@@ -172,3 +179,10 @@ export const importJobRow = pgTable(
     check("import_job_row_diff_array_check", sql`jsonb_typeof(${t.diff}) = 'array'`),
   ],
 );
+
+export const workerHeartbeat = pgTable("worker_heartbeat", {
+  id: text("id").primaryKey(),
+  startedAt: timestamptz("started_at").notNull(),
+  lastSeenAt: timestamptz("last_seen_at").notNull(),
+  stoppedAt: timestamptz("stopped_at"),
+});

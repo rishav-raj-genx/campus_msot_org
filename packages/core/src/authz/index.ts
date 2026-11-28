@@ -101,6 +101,7 @@ export {
   ANONYMOUS_VIEWER,
   computeProfileComplete,
   computeProfileCompletionPercent,
+  PROF01_FIELD_COUNT,
   getViewer,
   resolveViewerFromSession,
   type GetViewerOptions,

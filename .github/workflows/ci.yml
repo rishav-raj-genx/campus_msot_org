@@ -32,6 +32,11 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.34
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       CAMPUS_OWNER_PASSWORD: campus_owner_ci_only
       CAMPUS_APP_PASSWORD: campus_app_ci_only
@@ -45,6 +50,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate disposable test signing key
+        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       # Same roles and databases as local Compose (service containers cannot mount the init dir).
       - name: Create campus DB roles and databases
         run: >-
@@ -63,6 +70,17 @@ jobs:
     name: E2E (Playwright, desktop + 390 px)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      POSTGRES_USER: msot
+      POSTGRES_PASSWORD: msot_ci_only
+      CAMPUS_OWNER_PASSWORD: campus_owner_ci_only
+      CAMPUS_APP_PASSWORD: campus_app_ci_only
+      DATABASE_URL: postgres://campus_app:campus_app_ci_only@localhost:5432/campus_msot_dev
+      DATABASE_URL_MIGRATOR: postgres://campus_owner:campus_owner_ci_only@localhost:5432/campus_msot_dev
+      APP_BASE_URL: http://localhost:3100
+      SMTP_HOST: localhost
+      SMTP_PORT: 1025
+      MAIL_FROM: Campus MSOT <no-reply@mirai.test>
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -71,6 +89,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate disposable test signing key
+        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: docker compose up -d --wait
+      - run: pnpm db:migrate && pnpm db:seed:dev
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm -F web build
       - run: pnpm e2e

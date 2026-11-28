@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 
 import { MfaRequiredError } from "@campus-msot/core/auth";
 import {
-  ProfileIncompleteError,
   can,
   getViewer,
   scopeFor,
@@ -13,6 +12,7 @@ import {
 } from "@campus-msot/core/authz";
 import { listActivePublicCampuses } from "@campus-msot/core/dal";
 
+import { decideMemberGate } from "@/lib/member-gate";
 import { buildLoginRedirectPath } from "@/lib/routes";
 
 export async function getRequestPathname(fallback: string): Promise<string> {
@@ -40,50 +40,37 @@ export type ZoneCheckResult<T> =
   | { readonly allowed: true; readonly data: T }
   | { readonly allowed: false; readonly whoCanSee: string; readonly backHref: string };
 
-const PROFILE_GATE_EXEMPT_PREFIXES = ["/app/onboarding", "/app/me/settings"] as const;
-
-function isProfileGateExempt(pathname: string): boolean {
-  if (pathname === "/app") return true;
-  return PROFILE_GATE_EXEMPT_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
-
 /**
- * Guard `/app`: requires an active verified student. For sub-routes outside `/app`, `/app/onboarding`,
- * and `/app/me/settings`, checks `ProfileIncomplete` and redirects to `/app` (Phase 10 changes the
- * redirect target to `/app/onboarding`).
+ * The member layout checks identity only. Pages apply their own profile gate using a fixed route,
+ * and member DAL scopes enforce completion independently.
  */
-export async function checkMemberZoneAccess(): Promise<
-  ZoneCheckResult<{ viewer: AuthenticatedViewer }>
-> {
-  const pathname = await getRequestPathname("/app");
+export async function checkMemberIdentity(
+  pathname: string,
+): Promise<ZoneCheckResult<{ viewer: AuthenticatedViewer }>> {
   const viewer = await getServerViewer();
   if (!viewer.authenticated) {
     redirect(buildLoginRedirectPath(pathname));
   }
 
-  const decision = can(viewer, "profile:read_own", { studentId: viewer.student?.id });
-  if (!decision.allowed) {
+  if (!can(viewer, "profile:read_own", { studentId: viewer.student?.id }).allowed) {
     return {
       allowed: false,
       whoCanSee: "Active, verified Mirai students.",
       backHref: "/",
     };
   }
-
-  if (!isProfileGateExempt(pathname)) {
-    const memberDecision = can(viewer, "directory:read");
-    if (!memberDecision.allowed && memberDecision.reason === "profile_incomplete") {
-      // Throw ProfileIncompleteError internally for semantics, then redirect to /app until Phase 10
-      // adds /app/onboarding.
-      const err = new ProfileIncompleteError();
-      void err;
-      redirect("/app");
-    }
-  }
-
   return { allowed: true, data: { viewer } };
+}
+
+/** Pages pass their route explicitly: forwarded Server Action requests may retain x-pathname. */
+export async function checkMemberZoneAccess(
+  pathname: string,
+): Promise<ZoneCheckResult<{ viewer: AuthenticatedViewer }>> {
+  const access = await checkMemberIdentity(pathname);
+  if (!access.allowed) return access;
+  const gate = decideMemberGate(access.data.viewer, pathname);
+  if (gate.kind === "redirect") redirect(gate.to);
+  return access;
 }
 
 /** Guard `/admin`: requires an active `campus_admin` grant and loads the assigned campus label via DAL. */

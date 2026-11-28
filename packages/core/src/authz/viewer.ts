@@ -44,6 +44,11 @@ export interface ProfileCompletenessInput {
   readonly linkedinUrl: string | null | undefined;
   readonly resumeUrl: string | null | undefined;
   readonly leetcodeHandle: string | null | undefined;
+  /**
+   * Set when the student finishes onboarding (Phase 10, plan.md §6.3 step 5). Optional so the
+   * completion *percentage* can be computed without it.
+   */
+  readonly profileCompletedAt?: Date | null | undefined;
 }
 
 function hasText(value: string | null | undefined): boolean {
@@ -75,12 +80,14 @@ export function computeProfileCompletionPercent(
 }
 
 /**
- * Compute PROF-01 profile completeness (plan.md §3.3, §11.2):
- * active roster student with name, email, campus, batch, roll number, GitHub URL, LinkedIn URL,
- * Resume URL, and LeetCode handle. Missing Phase 10 profile/account rows evaluate to `false`.
+ * Compute PROF-01 profile completeness, the profile gate (plan.md §3.3, §4.4 layer 2, §6.3):
+ * an active roster student with name, email, campus, batch and roll number, a GitHub URL, LinkedIn
+ * URL, Resume URL and LeetCode handle, **and** a finished onboarding (`profile_completed_at`).
+ * Removing a required field later (e.g. an admin clears a wrong handle) closes the gate again.
  */
 export function computeProfileComplete(input: ProfileCompletenessInput): boolean {
   if (input.status !== "active") return false;
+  if (!input.profileCompletedAt) return false;
   return computeProfileCompletionPercent(input) === 100;
 }
 
@@ -137,6 +144,7 @@ async function loadViewerStudent(db: Executor, userId: string): Promise<ViewerSt
       githubUrl: schema.studentProfile.githubUrl,
       linkedinUrl: schema.studentProfile.linkedinUrl,
       resumeUrl: schema.studentProfile.resumeUrl,
+      profileCompletedAt: schema.studentProfile.profileCompletedAt,
     })
     .from(schema.studentProfile)
     .where(eq(schema.studentProfile.studentId, studentRow.id))
@@ -169,6 +177,7 @@ async function loadViewerStudent(db: Executor, userId: string): Promise<ViewerSt
     linkedinUrl: profileRow?.linkedinUrl,
     resumeUrl: profileRow?.resumeUrl,
     leetcodeHandle: leetcodeRow?.handleNormalized,
+    profileCompletedAt: profileRow?.profileCompletedAt ?? null,
   });
 
   return {

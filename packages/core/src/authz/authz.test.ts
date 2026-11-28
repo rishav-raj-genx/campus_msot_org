@@ -681,8 +681,26 @@ describe("resolveViewerFromSession() and computeProfileComplete()", () => {
         linkedinUrl: "https://www.linkedin.com/in/demo",
         resumeUrl: "https://drive.example.com/r",
         leetcodeHandle: "demo_lc",
+        profileCompletedAt: new Date("2026-11-27T10:00:00Z"),
       }),
     ).toBe(true);
+
+    // All required fields but onboarding never finished: still gated (Phase 10, plan.md §6.3).
+    expect(
+      computeProfileComplete({
+        fullName: "DEMO Student",
+        officialEmail: "demo@students.mirai.test",
+        campusId: CAMPUS_G,
+        rollNo: "001",
+        batchId: BATCH_G1,
+        status: "active",
+        githubUrl: "https://github.com/demo",
+        linkedinUrl: "https://www.linkedin.com/in/demo",
+        resumeUrl: "https://drive.example.com/r",
+        leetcodeHandle: "demo_lc",
+        profileCompletedAt: null,
+      }),
+    ).toBe(false);
   });
 
   it("revokes expired admin sessions, throws MfaRequiredError for un-enrolled SA, and touches activity", async () => {

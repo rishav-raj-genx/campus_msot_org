@@ -32,6 +32,8 @@ const ROUTES = [
  */
 const PRIVATE_ROUTES = [
   "/app",
+  "/app/onboarding",
+  "/app/me/profile",
   "/app/me/settings",
   "/admin",
   "/admin/students",

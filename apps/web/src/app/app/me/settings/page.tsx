@@ -33,7 +33,7 @@ export default async function SettingsPage({
 }: {
   searchParams: Promise<{ revoked?: string; passwordChanged?: string }>;
 }) {
-  const access = await checkMemberZoneAccess();
+  const access = await checkMemberZoneAccess("/app/me/settings");
   if (!access.allowed) return null;
   const { viewer } = access.data;
   const params = await searchParams;

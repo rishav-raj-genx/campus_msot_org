@@ -89,9 +89,9 @@ test.describe("Student management CRUD, lifecycle, detail & HQ transfer (Prompt 
       await expect(page.getByText("Student added in invited status.")).toBeVisible();
       await expect(page.getByText(`DEMO-ADD-${upperSuffix}`).first()).toBeVisible();
 
-      // Strictly Profile & Roster + Activity tabs only (P8-AC-3)
+      // Phase 12 adds the Open Source record tab.
       const tabNames = await page.getByRole("tab").allTextContents();
-      expect(tabNames).toEqual(["Profile & Roster", "Activity"]);
+      expect(tabNames).toEqual(["Profile & Roster", "Activity", "Open Source"]);
       expect(await seriousAxeViolations(page)).toEqual([]);
       const detailOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

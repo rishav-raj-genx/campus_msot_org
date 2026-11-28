@@ -162,6 +162,6 @@ export async function verifyActivationFormAction(
   }
   if (!signedIn) redirect("/login?activated=1");
 
-  // Phase 10 changes the post-activation redirect target to /app/onboarding.
-  redirect("/app");
+  // A newly activated student completes the required profile first (plan.md §6.3, AC-AUTH-03).
+  redirect("/app/onboarding");
 }

@@ -3,10 +3,13 @@ import Link from "next/link";
 import type { BatchWithSectionsOption } from "@/lib/students-list";
 import type { Audience } from "@campus-msot/core/authz";
 import type {
+  HandleConflictView,
   StudentActivityItem,
   StudentDetailView,
+  StudentHandleView,
   TransferTargetCampusOption,
 } from "@campus-msot/core/dal";
+import type { ReactNode } from "react";
 
 import {
   DeactivateStudentForm,
@@ -19,6 +22,7 @@ import {
   StudentDetailTabs,
   type StudentDetailTab,
 } from "@/components/students/student-detail-tabs";
+import { StudentHandlesPanel } from "@/components/students/student-handles-panel";
 import { EmptyState } from "@/components/ui/feedback";
 import { Notice } from "@/components/ui/notice";
 import { SafeExternalLink } from "@/components/ui/safe-external-link";
@@ -36,6 +40,7 @@ const STATUS_META: Readonly<
 };
 
 const SAVED_MESSAGES: Readonly<Record<string, string>> = {
+  pr_disqualified: "PR disqualified. The student can see the reason.",
   created: "Student added in invited status.",
   updated: "Student roster updated.",
   deactivated: "Student deactivated.",
@@ -44,6 +49,10 @@ const SAVED_MESSAGES: Readonly<Record<string, string>> = {
   reactivated: "Student reactivated.",
   activation_sent: "Activation link sent to the student's official email.",
   transferred: "Student transferred to the target campus.",
+  handle_updated: "Platform handle updated.",
+  handle_unchanged: "That handle is already saved; nothing changed.",
+  conflict_resolved: "Handle conflict marked as resolved.",
+  codeforces_resync: "Codeforces sync requested. Refresh shortly for updated stats.",
 };
 
 export function StudentDetailViewShell({
@@ -53,9 +62,12 @@ export function StudentDetailViewShell({
   activity,
   batches,
   transferTargets,
+  handles,
+  handleConflicts,
   isSelf,
   initialTab,
   savedKey,
+  openSourcePanel,
 }: {
   readonly mode: "admin" | "hq";
   readonly audience: Audience;
@@ -63,9 +75,12 @@ export function StudentDetailViewShell({
   readonly activity: readonly StudentActivityItem[];
   readonly batches: readonly BatchWithSectionsOption[];
   readonly transferTargets: readonly TransferTargetCampusOption[];
+  readonly handles: readonly StudentHandleView[];
+  readonly handleConflicts: readonly HandleConflictView[];
   readonly isSelf: boolean;
   readonly initialTab: StudentDetailTab;
   readonly savedKey?: string;
+  readonly openSourcePanel?: ReactNode;
 }) {
   const statusMeta = STATUS_META[detail.student.status];
   const canEditPhone = audience === "campus_admin_staff" || audience === "super_admin";
@@ -169,6 +184,13 @@ export function StudentDetailViewShell({
           </div>
         ) : null}
       </section>
+
+      <StudentHandlesPanel
+        mode={mode}
+        studentId={detail.student.id}
+        handles={handles}
+        conflicts={handleConflicts}
+      />
 
       <section className="rounded-card border border-border-subtle bg-card-bg p-5">
         <h2 className="mb-3 text-lg font-semibold">Edit Roster Fields</h2>
@@ -341,6 +363,7 @@ export function StudentDetailViewShell({
         initial={initialTab}
         profilePanel={profilePanel}
         activityPanel={activityPanel}
+        openSourcePanel={openSourcePanel}
       />
     </div>
   );

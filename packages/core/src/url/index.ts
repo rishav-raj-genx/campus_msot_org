@@ -89,3 +89,27 @@ function normalizeRelativePath(input: string): string | null {
   if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) return null;
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
+
+/** Known tracking query parameters (`utm_*`, click ids), stripped from stored links (PRIV-06). */
+const EXACT_TRACKING_PARAMS = new Set([
+  "fbclid",
+  "gclid",
+  "dclid",
+  "gbraid",
+  "wbraid",
+  "mc_cid",
+  "mc_eid",
+  "igshid",
+  "msclkid",
+  "yclid",
+  "mkt_tok",
+  "_hsenc",
+  "_hsmi",
+  "ref_src",
+  "ref_url",
+]);
+
+export function isTrackingQueryParam(key: string): boolean {
+  const lower = key.toLowerCase();
+  return lower.startsWith("utm_") || EXACT_TRACKING_PARAMS.has(lower);
+}

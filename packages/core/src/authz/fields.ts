@@ -26,6 +26,7 @@ export interface FieldDefinition<K extends string = string> {
   readonly sensitive: boolean;
   /** Whether the owning student (`self`) may see this field. Ignored for `campus`. */
   readonly selfVisible: boolean;
+  readonly studentOptInAudience?: FieldAudienceCeiling;
 }
 
 export interface FieldOverrides {
@@ -42,8 +43,17 @@ function field<K extends string>(
   defaultAudience: FieldAudienceCeiling,
   sensitive: boolean,
   selfVisible = true,
+  studentOptInAudience?: FieldAudienceCeiling,
 ): FieldDefinition<K> {
-  return { entity, key, maxAudience, defaultAudience, sensitive, selfVisible };
+  return {
+    entity,
+    key,
+    maxAudience,
+    defaultAudience,
+    sensitive,
+    selfVisible,
+    studentOptInAudience,
+  };
 }
 
 /**
@@ -91,7 +101,7 @@ export const FIELD_REGISTRY: Readonly<Record<EntityKey, readonly FieldDefinition
     field("student_profile", "githubUrl", "members", "members", false, true),
     field("student_profile", "linkedinUrl", "members", "members", false, true),
     // Resume URL: default hidden from other members, student may opt in to `members` (plan.md §4.5).
-    field("student_profile", "resumeUrl", "members", "campus_admin_student", true, true),
+    field("student_profile", "resumeUrl", "members", "campus_admin_student", true, true, "members"),
     field("student_profile", "portfolioUrl", "members", "members", false, true),
     field("student_profile", "otherLinks", "members", "members", false, true),
     field(
@@ -169,6 +179,7 @@ function effectiveThreshold(
   if (
     def.entity === "student_profile" &&
     def.key === "resumeUrl" &&
+    !override &&
     overrides?.shareResumeWithMembers === true
   ) {
     threshold = clampToMax("members", def.maxAudience);

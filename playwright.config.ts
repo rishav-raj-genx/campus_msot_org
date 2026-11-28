@@ -24,7 +24,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  ...(isCI ? { workers: 1 } : {}),
+  // A shared development server can reload other pages while compiling cold routes.
+  // Keep stateful journeys serial locally as well as in CI.
+  workers: 1,
   reporter: isCI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     trace: "on-first-retry",
@@ -53,6 +55,13 @@ export default defineConfig({
     },
   ],
   webServer: [
+    {
+      command:
+        "pnpm -F worker build && exec node --env-file-if-exists=.env apps/worker/dist/index.js",
+      wait: { stdout: /worker.started/ },
+      gracefulShutdown: { signal: "SIGTERM", timeout: 12_000 },
+      timeout: 30_000,
+    },
     {
       command: `pnpm -F web dev --port ${DEV_PORT}`,
       url: `${devURL}/api/health`,

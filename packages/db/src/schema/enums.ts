@@ -79,3 +79,19 @@ export const importRowAction = pgEnum("import_row_action", [
   "unchanged",
   "reject",
 ]);
+
+/** plan.md §9.5 `platform_sync_state.status` / §12.6 data states (`not_linked` = no account row). */
+export const syncStatus = pgEnum("sync_status", [
+  "pending_first_sync",
+  "ok",
+  "stale",
+  "fetch_failed",
+  "not_found",
+  "private",
+  "not_available",
+  "manual_pending",
+  "manual_verified",
+]);
+
+/** plan.md §9.5 `coding_metrics_current.source`. */
+export const metricsSource = pgEnum("metrics_source", ["api", "manual"]);

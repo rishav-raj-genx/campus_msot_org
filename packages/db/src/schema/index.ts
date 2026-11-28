@@ -6,4 +6,6 @@ export * from "./tenancy";
 export * from "./identity";
 export * from "./students";
 export * from "./platforms";
+export * from "./metrics";
+export * from "./github";
 export * from "./operations";

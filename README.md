@@ -9,11 +9,11 @@ students, a Campus Admin console, a Mirai HQ console and public pages.
 
 ## Prerequisites
 
-| Tool    | Version                                             | Notes                                                                                                        |
-| ------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Node.js | 24 (see `.nvmrc`); the app itself supports ≥ 20.9   | pnpm 11 needs Node ≥ 22 to run, so use Node 24 for development.                                              |
-| pnpm    | 11.24.0 (pinned in `package.json` `packageManager`) | Enable with `corepack enable`; corepack then uses the pinned version automatically.                          |
-| Docker  | Docker Desktop (or another engine) with Compose v2  | Runs PostgreSQL 17 and Mailpit locally. `psql` is not needed on the host: use `docker compose exec db psql`. |
+| Tool    | Version                                               | Notes                                                                                                        |
+| ------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Node.js | 24 (see `.nvmrc`); the app and worker require ≥ 22.12 | pnpm 11 needs Node ≥ 22 to run, so use Node 24 for development.                                              |
+| pnpm    | 11.24.0 (pinned in `package.json` `packageManager`)   | Enable with `corepack enable`; corepack then uses the pinned version automatically.                          |
+| Docker  | Docker Desktop (or another engine) with Compose v2    | Runs PostgreSQL 17 and Mailpit locally. `psql` is not needed on the host: use `docker compose exec db psql`. |
 
 ## Getting started
 
@@ -48,17 +48,86 @@ Integration tests (`*.int.test.ts`, part of `pnpm test`) use `campus_msot_test` 
 setup migrates it once per run; each test wraps its work in `withRollback` from
 `@campus-msot/db/test-harness`. Start the database first with `docker compose up -d`.
 
+### Worker and queues
+
+Run `pnpm db:migrate` before starting the worker. It applies the application migrations and the
+pinned pg-boss schema as `campus_owner`, then grants DML access to `campus_app`. Neither the web
+process nor the worker needs the owner connection. The guarded local reset also clears queue storage.
+
+`pnpm dev` starts the web app and worker together. For the compiled worker use `pnpm -F worker build`
+then `pnpm -F worker start`. SIGINT/SIGTERM drain work before closing connections. Heartbeats update
+every 15 seconds; HQ shows an overdue heartbeat after 45 seconds.
+
+Bulk import activation emails enqueue one `email.send` job per row (up to 500 per request).
+The report distinguishes queued, sent, failed, rate-limited and skipped outcomes. Refresh the import
+report to see delivery progress. Jobs use keyed duplicate prevention and four retries after the initial
+attempt, with exponential backoff starting at 30 seconds and capped at 30 minutes. A recorded success
+is not sent again. SMTP is an external side effect: a crash after acceptance but before the database
+commit can still cause a duplicate on retry.
+
+Super Admins can inspect queues, workers, recent runs and failures at `/hq/jobs`; re-running a failed
+job is audited and grants one additional attempt through pg-boss. Cron schedules use Asia/Kolkata.
+
+### GitHub and Open Source Tracker
+
+Use a dedicated no-scope OAuth App for ownership and a separate public-read sync credential. Put
+`GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` and either `GITHUB_SYNC_TOKEN` or all three
+`GITHUB_APP_*` inputs only in local `.env` or environment secrets. The callback is
+`${APP_BASE_URL}/api/v1/integrations/github/callback` (local owner flow: port 3000).
+[Setup per environment and live audit evidence](docs/reports/phase-12-prompt-12.6.md).
+
+Run migrations 0016–0018 before starting the worker. `sync.github.student` performs daily incremental
+syncs, with first sync on link/verification and audited manual resync. GitHub requests share a
+PostgreSQL 2.2-second clock; `canary.github` runs at 06:45 IST. `oss.reclassify` follows audited HQ
+policy activation. Student `/app/open-source` summaries are cohort scoped, full detail is own-only,
+`/admin/open-source` is campus scoped, and `/hq/open-source` spans campuses. HQ policy is at
+`/hq/settings/oss`. Admins/HQ can disqualify PRs with student-visible reasons; the existing export
+framework provides `oss.leaderboard` and `oss.prs` CSVs to authorized admins.
+
+Only public PR metadata is synced. Restricted contributions appear separately, and unsynced data
+stays unavailable. No OAuth access token is persisted. Readiness consumes the metrics in Phase 16;
+this phase does not implement scoring or directory features.
+
+### Codeforces
+
+Codeforces uses the official public API without credentials. Run `pnpm db:migrate` before the
+updated worker: migration 0015 adds incremental submission cursors, a shared provider request clock,
+max rank titles and last contest deltas. `sync.codeforces.batch` runs every 12 hours; per-account
+detail jobs fetch rating history and submissions; `canary.codeforces` checks all three methods for
+`MikeMirzayanov` daily at
+06:30 IST. Web validation, workers and retries share a PostgreSQL limiter (at least two seconds
+between requests). Link validation accepts a three-second timeout as pending sync.
+
+Students see their own stats and data state on `/app/me/profile`, with up to three resync requests
+per rolling hour. Campus admins can request up to ten per rolling hour across their campus's
+students from the student detail page. Both actions are audited. Failed refreshes keep the last good
+values; changing a handle archives its metrics and starts a fresh cursor.
+
+To refresh the sanitized public contract fixtures deliberately, run:
+
+```sh
+pnpm -F @campus-msot/core exec tsx ../integrations/scripts/record-codeforces.ts
+pnpm test packages/integrations/src/codeforces/codeforces.test.ts
+```
+
+The recorder calls the live API for `tourist` and `MikeMirzayanov`, writes only contract fields,
+and exits nonzero on failure. Actual run output and validation evidence are in
+[`docs/reports/phase-11-prompt-11.4.md`](docs/reports/phase-11-prompt-11.4.md).
+
+The worker integration tests use Postgres **and Mailpit**, a test `BETTER_AUTH_SECRET`, and the existing
+`SMTP_*` configuration. Playwright starts the compiled worker and shuts it down with SIGTERM.
+
 ## Workspace layout
 
 ```
 apps/
   web/            Next.js 16 app: UI, Server Actions, route handlers (proxy.ts from Phase 5)
-  worker/         Background worker: idle heartbeat now, pg-boss jobs from Phase 11
+  worker/         Background worker: pg-boss emails, platform syncs, canaries and heartbeat
 packages/
   config/         Shared tsconfig, ESLint and Prettier presets, Zod env loader (@campus-msot/config/env)
   core/           Domain logic; structured logger (@campus-msot/core/log)
   db/             Drizzle schema, SQL migrations (migrations/), seeds, test harness (test/)
-  integrations/   Platform adapters and the shared HTTP client (empty until Phase 11)
+  integrations/   Shared HTTP/state contracts and the official Codeforces adapter
 infra/docker/     Local Postgres init script (campus roles and databases)
 docs/adr/         Architecture decision records
 e2e/              Playwright specs

@@ -1,65 +1,97 @@
-// Campus MSOT background worker.
-// Phase 1: an idle process with a structured heartbeat and graceful shutdown. pg-boss job handling
-// arrives in Phase 11 (prompts.md §9); nothing is scheduled or processed yet.
-import { EnvValidationError, loadServerEnv } from "@campus-msot/config/env";
+import { loadServerEnv } from "@campus-msot/config/env";
+import {
+  importActivationJob,
+  registerJob,
+  startJobWorker,
+  type WorkerRuntime,
+} from "@campus-msot/core/jobs";
 import { createLogger } from "@campus-msot/core/log";
+import {
+  canaryJob,
+  codeforcesJobs,
+  runtimeCodeforcesAdapter,
+  staleSweepJob,
+  githubJobs,
+  runtimeGithubAdapter,
+} from "@campus-msot/core/sync";
+import { closeDb, getDb, schema } from "@campus-msot/db";
 
-const HEARTBEAT_INTERVAL_MS = 60_000;
-const SHUTDOWN_TIMEOUT_MS = 10_000;
+const log = createLogger({ name: "worker" });
+let runtime: WorkerRuntime | undefined;
+let stopping = false;
 
-function main(): void {
-  let env;
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  log.info({ event: "worker.shutdown", signal }, "worker stopping");
+  const guard = setTimeout(() => process.exit(1), 10_000);
+  guard.unref();
   try {
-    env = loadServerEnv();
-  } catch (error) {
-    if (error instanceof EnvValidationError) {
-      // The message lists variable names only, never values.
-      process.stderr.write(`${error.message}\n`);
-      process.exit(1);
-    }
-    throw error;
+    await runtime?.stop();
+    await closeDb();
+  } catch {
+    log.error({ event: "worker.shutdown_failed" }, "worker shutdown failed");
+    process.exitCode = 1;
+  } finally {
+    clearTimeout(guard);
   }
-
-  const log = createLogger({ name: "worker", level: env.LOG_LEVEL });
-  const startedAt = Date.now();
-
-  const heartbeat = () =>
-    log.info(
-      {
-        event: "worker.heartbeat",
-        state: "idle",
-        uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
-      },
-      "worker idle",
-    );
-
-  log.info({ event: "worker.start", nodeEnv: env.NODE_ENV, pid: process.pid }, "worker started");
-  heartbeat();
-  const timer = setInterval(heartbeat, HEARTBEAT_INTERVAL_MS);
-
-  let stopping = false;
-  const shutdown = (signal: NodeJS.Signals) => {
-    if (stopping) {
-      log.warn({ event: "worker.shutdown.forced", signal }, "second signal received, exiting now");
-      process.exit(1);
-    }
-    stopping = true;
-    log.info({ event: "worker.shutdown", signal }, "worker stopping");
-    clearInterval(timer);
-
-    // Nothing else holds the event loop yet. In Phase 11 this is where pg-boss is stopped gracefully.
-    const force = setTimeout(() => {
-      log.error({ event: "worker.shutdown.timeout" }, "shutdown timed out, exiting");
-      process.exit(1);
-    }, SHUTDOWN_TIMEOUT_MS);
-    force.unref();
-
-    log.info({ event: "worker.stopped" }, "worker stopped");
-    process.exitCode = 0;
-  };
-
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
 }
 
-main();
+async function main(): Promise<void> {
+  const env = loadServerEnv();
+  if (!env.DATABASE_URL) throw new Error("DATABASE_URL is required for the worker.");
+  const db = getDb();
+  const codeforces = codeforcesJobs(runtimeCodeforcesAdapter(db));
+  const github = githubJobs(runtimeGithubAdapter(db));
+  await db
+    .insert(schema.adapterHealth)
+    .values([{ platform: "codeforces" }, { platform: "github" }])
+    .onConflictDoNothing();
+  runtime = await startJobWorker({
+    connectionString: env.DATABASE_URL,
+    db,
+    logger: log,
+    register: async (boss) => {
+      await registerJob(boss, importActivationJob, { db, logger: log });
+      await registerJob(boss, staleSweepJob, { db, logger: log });
+      await registerJob(boss, codeforces.batch, { db, logger: log });
+      await registerJob(boss, codeforces.detail, { db, logger: log });
+      await registerJob(boss, canaryJob(codeforces.canary), { db, logger: log });
+      await registerJob(boss, github.sync, { db, logger: log });
+      await registerJob(boss, github.canary, { db, logger: log });
+      await registerJob(boss, github.reclassify, { db, logger: log });
+    },
+  });
+  log.info(
+    {
+      event: "worker.started",
+      workerId: runtime.id,
+      queues: [
+        "email.send",
+        "sync.stale_sweep",
+        "sync.codeforces.batch",
+        "sync.codeforces.detail",
+        "canary.codeforces",
+        "sync.github.student",
+        "canary.github",
+        "oss.reclassify",
+      ],
+    },
+    "worker started",
+  );
+  process.on("SIGTERM", () => {
+    void shutdown("SIGTERM");
+  });
+  process.on("SIGINT", () => {
+    void shutdown("SIGINT");
+  });
+}
+
+main().catch(async () => {
+  log.error(
+    { event: "worker.start_failed" },
+    "worker could not start; check environment and database migrations",
+  );
+  await closeDb();
+  process.exitCode = 1;
+});

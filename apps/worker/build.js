@@ -16,7 +16,7 @@ await build({
   outfile: "dist/index.js",
   bundle: true,
   platform: "node",
-  target: "node20.9",
+  target: "node22.12",
   format: "esm",
   sourcemap: true,
   logLevel: "info",

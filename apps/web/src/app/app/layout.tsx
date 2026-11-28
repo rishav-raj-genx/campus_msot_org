@@ -6,10 +6,10 @@ import { PublicShellLayout } from "@/components/shells/public-shell-layout";
 import { MemberShellLayout } from "@/components/shells/zone-shell-layouts";
 import { buttonClasses } from "@/components/ui/button";
 import { PermissionDenied } from "@/components/ui/feedback";
-import { checkMemberZoneAccess } from "@/lib/zone-guards";
+import { checkMemberIdentity, getRequestPathname } from "@/lib/zone-guards";
 
 export default async function MemberZoneLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const access = await checkMemberZoneAccess();
+  const access = await checkMemberIdentity(await getRequestPathname("/app"));
 
   if (!access.allowed) {
     return (

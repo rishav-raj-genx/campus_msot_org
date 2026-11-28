@@ -149,4 +149,7 @@ export * from "./hq-settings";
 // Phase 8: Student roster management (Campus Admin + Super Admin scope).
 export * from "./students";
 export * from "./student-management";
+export * from "./external-accounts";
+export * from "./onboarding";
+export * from "./profile-visibility";
 export { mapConstraintErrors, pgErrorInfo, RuleViolationError, type PgErrorInfo } from "./rules";

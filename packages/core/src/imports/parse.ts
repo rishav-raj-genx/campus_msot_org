@@ -89,17 +89,17 @@ function formatCsvParseError(error: unknown): ImportFileRejectionError {
     if (error.code === "CSV_RECORD_INCONSISTENT_FIELDS_LENGTH") {
       return new ImportFileRejectionError(
         "csv_inconsistent_columns",
-        `Malformed CSV${lineInfo}: row column count does not match the header row.`,
+        `Malformed CSV${lineInfo}: the number of cells does not match the header row. Check that line for an extra comma, a missing cell or an unclosed quote.`,
       );
     }
     return new ImportFileRejectionError(
       "csv_parse_error",
-      `Malformed CSV${lineInfo}: ${error.message}`,
+      `Malformed CSV${lineInfo}: ${error.message}. Check that line for unbalanced quotes, then save as 'CSV UTF-8 (Comma delimited)' and upload again.`,
     );
   }
   return new ImportFileRejectionError(
     "csv_parse_error",
-    error instanceof Error ? error.message : "Unable to parse CSV file.",
+    "The file could not be read as CSV. Save it as 'CSV UTF-8 (Comma delimited)' and upload it again.",
   );
 }
 
@@ -113,6 +113,7 @@ export function parseCsvWithContract<TParsed>(
     readonly headerSchema: z.ZodType<readonly string[]>;
     readonly rowSchema: z.ZodType<TParsed>;
   },
+  options: { readonly assertHeaders?: (headers: readonly string[]) => void } = {},
 ): ParsedCsvResult<TParsed> {
   const { sha256, byteLength, text } = decodeImportFile(input);
 
@@ -147,6 +148,8 @@ export function parseCsvWithContract<TParsed>(
     );
   }
 
+  options.assertHeaders?.(headerParsed.data);
+
   if (dataRows.length === 0) {
     throw new ImportFileRejectionError(
       "no_data_rows",
@@ -156,7 +159,7 @@ export function parseCsvWithContract<TParsed>(
   if (dataRows.length > MAX_IMPORT_ROWS) {
     throw new ImportFileRejectionError(
       "too_many_rows",
-      `CSV has ${dataRows.length} rows, which exceeds the ${MAX_IMPORT_ROWS.toLocaleString("en-US")} row limit per import.`,
+      `CSV has ${dataRows.length} rows, which exceeds the ${MAX_IMPORT_ROWS.toLocaleString("en-US")} row limit per import. Split it into smaller files and upload each one.`,
     );
   }
 

@@ -67,7 +67,7 @@ export const MEMBER_NAV: readonly NavItem[] = [
     id: "open-source",
     label: "Open Source",
     href: "/app/open-source",
-    status: "planned",
+    status: "live",
     deliveredBy: "Phase 12",
   },
   {
@@ -77,10 +77,17 @@ export const MEMBER_NAV: readonly NavItem[] = [
     status: "planned",
     deliveredBy: "Phase 18",
   },
-  { id: "me", label: "Me", href: "/app/me/profile", status: "planned", deliveredBy: "Phase 10" },
+  { id: "me", label: "Me", href: "/app/me/profile", status: "live", deliveredBy: "Phase 10" },
 ];
 
 export const ADMIN_NAV: readonly NavItem[] = [
+  {
+    id: "open-source",
+    label: "Open Source",
+    href: "/admin/open-source",
+    status: "live",
+    deliveredBy: "Phase 12",
+  },
   { id: "overview", label: "Overview", href: "/admin", status: "planned", deliveredBy: "Phase 21" },
   {
     id: "students",
@@ -114,6 +121,20 @@ export const ADMIN_NAV: readonly NavItem[] = [
 ];
 
 export const HQ_NAV: readonly NavItem[] = [
+  {
+    id: "open-source",
+    label: "Open Source",
+    href: "/hq/open-source",
+    status: "live",
+    deliveredBy: "Phase 12",
+  },
+  {
+    id: "jobs",
+    label: "Jobs",
+    href: "/hq/jobs",
+    status: "live",
+    deliveredBy: "Phase 11 (Prompt 11.2)",
+  },
   { id: "overview", label: "Overview", href: "/hq", status: "planned", deliveredBy: "Phase 22" },
   {
     id: "campuses",

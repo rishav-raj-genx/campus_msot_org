@@ -20,7 +20,7 @@ import {
 } from "./support/hq";
 
 test.describe("HQ admin management (Prompt 7.3)", () => {
-  test("assign a President, who gets /admin; revoke keeps /app but ends /admin", async ({
+  test("assign a President, who gets /admin; revoke keeps student onboarding access but ends /admin", async ({
     page,
     browser,
   }, testInfo) => {
@@ -82,7 +82,10 @@ test.describe("HQ admin management (Prompt 7.3)", () => {
       await expect(presPage).toHaveURL(/\/admin$/);
       await expect(presPage.getByRole("heading", { level: 1, name: ghaziabad.name })).toBeVisible();
       await presPage.goto("/app");
-      await expect(presPage.getByRole("heading", { level: 1, name: /Welcome,/ })).toBeVisible();
+      await expect(presPage).toHaveURL(/\/app\/onboarding$/);
+      await expect(
+        presPage.getByRole("heading", { level: 1, name: "Complete your profile" }),
+      ).toBeVisible();
 
       // HQ revokes (reason required).
       await page.reload();
@@ -101,7 +104,10 @@ test.describe("HQ admin management (Prompt 7.3)", () => {
         presPage.getByRole("heading", { level: 2, name: "You don't have access to this" }),
       ).toBeVisible();
       await presPage.goto("/app");
-      await expect(presPage.getByRole("heading", { level: 1, name: /Welcome,/ })).toBeVisible();
+      await expect(presPage).toHaveURL(/\/app\/onboarding$/);
+      await expect(
+        presPage.getByRole("heading", { level: 1, name: "Complete your profile" }),
+      ).toBeVisible();
 
       // History shows the revocation; both changes were audited.
       await page.goto("/hq/admins?history=1");

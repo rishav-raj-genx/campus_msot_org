@@ -5,6 +5,7 @@ import { assertValidScope } from "../dal";
 import { RuleViolationError } from "../dal/rules";
 import { parseCsvWithContract } from "./parse";
 import {
+  IMPORT_CELLS_KEY,
   IMPORT_CONFIRM_WINDOW_MS,
   IMPORT_RETENTION_DAYS,
   type ImportContract,
@@ -46,7 +47,7 @@ function sanitizeImportFileName(raw: string): string {
   return cleaned.length > 0 ? cleaned : "import.csv";
 }
 
-function assertImporterScope(scope: Scope, requestedCampusId?: string | null): string {
+export function assertImporterScope(scope: Scope, requestedCampusId?: string | null): string {
   assertValidScope(scope);
   if (
     scope.audience !== "campus_admin_staff" &&
@@ -126,7 +127,9 @@ export async function runDryRunImport<
   }
 
   const now = input.now ?? new Date();
-  const parsed = parseCsvWithContract(input.bytes, contract);
+  const parsed = parseCsvWithContract(input.bytes, contract, {
+    assertHeaders: (headers) => contract.assertColumnsAllowed?.(scope, headers),
+  });
 
   const ctx: ImportPipelineContext = {
     scope,
@@ -166,6 +169,10 @@ export async function runDryRunImport<
     throw new Error("Failed to insert import_job row.");
   }
 
+  // The row's parsed cells (column → trimmed value) are kept with the plan so Confirm can
+  // re-validate against the current database. They are parsed rows, not the raw file (§14.1.1).
+  const cellsByRowNo = new Map(parsed.rows.map((r) => [r.rowNo, r.raw]));
+
   const insertedRows: (typeof importJobRow.$inferSelect)[] = [];
   const chunkSize = 500;
   for (let offset = 0; offset < plannedRows.length; offset += chunkSize) {
@@ -179,7 +186,7 @@ export async function runDryRunImport<
           action: row.action,
           targetStudentId: row.targetStudentId,
           errors: [...row.errors],
-          parsed: row.parsed,
+          parsed: { ...row.parsed, [IMPORT_CELLS_KEY]: cellsByRowNo.get(row.rowNo) ?? {} },
           diff: [...row.diff],
           createdAt: now,
           updatedAt: now,

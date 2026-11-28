@@ -98,7 +98,7 @@ describe("getViewer() and scopeFor() integration", () => {
       expect(v1.student?.batchId).toBe(batch.id);
       expect(v1.student?.profileComplete).toBe(false);
 
-      // Add PROF-01 fields + active leetcode external account -> profileComplete = true
+      // Add PROF-01 fields + active leetcode external account
       await tx.insert(schema.studentProfile).values({
         studentId: stu.id,
         githubUrl: "https://github.com/demo-stu",
@@ -114,6 +114,16 @@ describe("getViewer() and scopeFor() integration", () => {
         active: true,
       });
 
+      // Every required link but onboarding not finished → still gated (Phase 10.3).
+      const v2Pending = await getViewer({ auth, headers, db: tx });
+      if (!v2Pending.authenticated) throw new Error("expected authenticated");
+      expect(v2Pending.student?.profileComplete).toBe(false);
+
+      // Onboarding finished (profile_completed_at) → profileComplete = true.
+      await tx
+        .update(schema.studentProfile)
+        .set({ profileCompletedAt: new Date() })
+        .where(eq(schema.studentProfile.studentId, stu.id));
       const v2 = await getViewer({ auth, headers, db: tx });
       if (!v2.authenticated) throw new Error("expected authenticated");
       expect(v2.student?.profileComplete).toBe(true);

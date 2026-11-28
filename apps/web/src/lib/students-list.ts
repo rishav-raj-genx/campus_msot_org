@@ -20,14 +20,18 @@ import {
   listActivePublicCampuses,
   listCampusBatchesWithSections,
   listHqCampusOptions,
+  listHandleConflicts,
   listStudentActivity,
+  listStudentHandles,
   listStudents,
   listTransferTargets,
   type DalExecutor,
+  type HandleConflictView,
   type HqCampusOption,
   type StudentActivityItem,
   type StudentDetailView,
   type StudentFilterOptions,
+  type StudentHandleView,
   type StudentListPageResult,
   type TransferTargetCampusOption,
 } from "@campus-msot/core/dal";
@@ -246,6 +250,8 @@ export type StudentDetailPageData =
       readonly activity: readonly StudentActivityItem[];
       readonly batches: readonly BatchWithSectionsOption[];
       readonly transferTargets: readonly TransferTargetCampusOption[];
+      readonly handles: readonly StudentHandleView[];
+      readonly handleConflicts: readonly HandleConflictView[];
       readonly isSelf: boolean;
     }
   | { readonly status: "not_found" }
@@ -281,9 +287,11 @@ export async function loadAdminStudentDetailPage(
   const scope = await scopeFor(viewer, "students", "read", deps.db ? { db: deps.db } : {});
   try {
     const detail = await getStudentDetail(scope, studentId, deps.db);
-    const [activity, batches] = await Promise.all([
+    const [activity, batches, handles, handleConflicts] = await Promise.all([
       listStudentActivity(scope, studentId, deps.db),
       listCampusBatchesWithSections(scope, detail.student.campusId, deps.db),
+      listStudentHandles(scope, studentId, deps.db),
+      listHandleConflicts(scope, studentId, deps.db),
     ]);
     return {
       status: "ok",
@@ -292,6 +300,8 @@ export async function loadAdminStudentDetailPage(
       activity,
       batches,
       transferTargets: [],
+      handles,
+      handleConflicts,
       isSelf: viewer.student?.id === detail.student.id,
     };
   } catch (error) {
@@ -327,10 +337,12 @@ export async function loadHqStudentDetailPage(
   const scope = await scopeFor(viewer, "students", "read", deps.db ? { db: deps.db } : {});
   try {
     const detail = await getStudentDetail(scope, studentId, deps.db);
-    const [activity, batches, transferTargets] = await Promise.all([
+    const [activity, batches, transferTargets, handles, handleConflicts] = await Promise.all([
       listStudentActivity(scope, studentId, deps.db),
       listCampusBatchesWithSections(scope, detail.student.campusId, deps.db),
       listTransferTargets(scope, detail.student.campusId, deps.db),
+      listStudentHandles(scope, studentId, deps.db),
+      listHandleConflicts(scope, studentId, deps.db),
     ]);
     return {
       status: "ok",
@@ -339,6 +351,8 @@ export async function loadHqStudentDetailPage(
       activity,
       batches,
       transferTargets,
+      handles,
+      handleConflicts,
       isSelf: viewer.student?.id === detail.student.id,
     };
   } catch (error) {

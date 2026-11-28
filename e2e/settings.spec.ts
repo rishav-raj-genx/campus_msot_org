@@ -108,7 +108,8 @@ async function signIn(page: Page, email: string, password: string, clientIp: str
   await page.getByLabel(/Email/).fill(email);
   await page.getByLabel(/Password/).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/app$/);
+  // No profile yet: the member home sends the student to onboarding (Phase 10 gate).
+  await expect(page).toHaveURL(/\/app\/onboarding$/);
 }
 
 async function secondDevice(browser: Browser, baseURL: string | undefined) {

@@ -25,10 +25,20 @@ if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
 const nextConfig: NextConfig = {
   // Do not advertise the framework in response headers.
   poweredByHeader: false,
+  logging: {
+    incomingRequests: { ignore: [/\/api\/v1\/integrations\/github\/callback/] },
+    serverFunctions: false,
+  },
   reactStrictMode: true,
   // Pin the monorepo root explicitly instead of relying on lockfile detection.
   turbopack: { root: workspaceRoot },
   outputFileTracingRoot: workspaceRoot,
+  experimental: {
+    // Student CSV import uploads files of up to 2 MB through a Server Action (Prompt 9.3; plan.md
+    // §14.1.1). The default 1 MB limit counts the multipart overhead too, so allow 3 MB. The
+    // import parser still rejects files over 2 MB.
+    serverActions: { bodySizeLimit: "3mb" },
+  },
 };
 
 export default nextConfig;

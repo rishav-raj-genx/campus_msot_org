@@ -1,9 +1,7 @@
 import Link from "next/link";
 
-import { scopeFor } from "@campus-msot/core/authz";
-import { getOwnMemberContext } from "@campus-msot/core/dal";
-
 import { StatusChip } from "@/components/ui/status-chip";
+import { loadMemberHome } from "@/lib/member-home";
 import { checkMemberZoneAccess } from "@/lib/zone-guards";
 
 export const metadata = {
@@ -13,6 +11,11 @@ export const metadata = {
 /** Modules that exist today. Later phases add entries here as they ship (no dead links). */
 const AVAILABLE_MODULES = [
   {
+    href: "/app/me/profile",
+    title: "Edit Profile",
+    description: "Update your links, skills and sharing choices, and preview your profile.",
+  },
+  {
     href: "/app/me/settings",
     title: "Settings",
     description: "See where you are signed in, sign out other devices, and change your password.",
@@ -20,13 +23,13 @@ const AVAILABLE_MODULES = [
 ] as const;
 
 export default async function MemberHomePage() {
-  const access = await checkMemberZoneAccess();
+  const access = await checkMemberZoneAccess("/app");
   if (!access.allowed) return null;
 
   const { viewer } = access.data;
-  const student = viewer.student;
-  const scope = await scopeFor(viewer, "profile", "read");
-  const context = await getOwnMemberContext(scope);
+  // The page guard already sent an incomplete profile to /app/onboarding; the gated scope inside
+  // loadMemberHome enforces the same rule on the server again.
+  const context = await loadMemberHome(viewer);
 
   return (
     <div className="flex flex-col gap-6">
@@ -39,9 +42,7 @@ export default async function MemberHomePage() {
             {context.batchLabel ? ` · ${context.batchLabel}` : " · No active batch"}
           </p>
         </div>
-        <StatusChip tone={student?.profileComplete ? "success" : "info"}>
-          {student?.profileComplete ? "Profile complete" : "Profile not completed yet"}
-        </StatusChip>
+        <StatusChip tone="success">Profile complete</StatusChip>
       </div>
 
       <section aria-labelledby="modules-heading" className="flex flex-col gap-3">
@@ -62,8 +63,8 @@ export default async function MemberHomePage() {
           ))}
         </ul>
         <p className="text-sm text-text-muted">
-          Your profile, programming leaderboards, open-source tracking, opportunities and readiness
-          are being built and will appear here when they are ready.
+          Programming leaderboards, open-source tracking, opportunities and readiness are being
+          built and will appear here when they are ready.
         </p>
       </section>
     </div>

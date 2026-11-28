@@ -23,3 +23,4 @@ export {
   type RegisteredExportList,
 } from "./define";
 export { STUDENTS_EXPORT_LIST } from "./students";
+export { OSS_LEADERBOARD_EXPORT, OSS_PRS_EXPORT } from "./oss";

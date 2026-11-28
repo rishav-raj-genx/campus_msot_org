@@ -36,6 +36,7 @@ describe("Import CSV parser & encoding checks (Prompt 9.2)", () => {
       section: { kind: "set", value: "A" },
       phone: { kind: "set", value: "+919876543210" },
       track: { kind: "set", value: "Full-stack" },
+      handles: {},
     });
     expect(parsed.rows[1]!.parsed?.rollNo).toBe("26MSOT002");
   });
@@ -95,15 +96,48 @@ describe("Student import header & row contract (Prompt 9.2)", () => {
     }
   });
 
-  it("rejects whole file when handle columns appear (Phase 10 message)", () => {
-    const csv = "roll_no,name,github,leetcode\nDEMO-001,Asha,ashadev,ashalc\n";
-    try {
-      parseCsvWithContract(csv, STUDENT_IMPORT_CONTRACT);
-      expect.unreachable("should have rejected handle columns");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ImportFileRejectionError);
-      expect((err as ImportFileRejectionError).message).toContain("available after Phase 10");
-    }
+  it("parses handle columns with the profile normalisers (Prompt 10.2, IMP-01)", () => {
+    const csv = [
+      "roll_no,github,linkedin,leetcode,codeforces,codechef,gfg,hackerrank",
+      "DEMO-001,https://github.com/Asha-Dev,linkedin.com/in/asha-rao,leetcode.com/u/asha_lc/,tourist_x,Asha_CC,geeksforgeeks.org/user/asha_g,hackerrank.com/asha_hr",
+      `DEMO-002,${CLEAR_TOKEN},,,,,,`,
+      "DEMO-003,https://gitlab.com/asha,linkedin.com/company/acme,leetcode.com/problems/two-sum,ab,chef-1,,",
+    ].join("\n");
+    const parsed = parseCsvWithContract(csv, STUDENT_IMPORT_CONTRACT);
+
+    const first = parsed.rows[0]!.parsed!;
+    expect(first.handles.github).toEqual({
+      kind: "set",
+      value: {
+        platform: "github",
+        handle: "Asha-Dev",
+        handleNormalized: "asha-dev",
+        url: "https://github.com/Asha-Dev",
+      },
+    });
+    expect(
+      Object.fromEntries(
+        Object.entries(first.handles).map(([k, v]) => [k, v?.kind === "set" ? v.value.url : null]),
+      ),
+    ).toEqual({
+      github: "https://github.com/Asha-Dev",
+      linkedin: "https://www.linkedin.com/in/asha-rao",
+      leetcode: "https://leetcode.com/u/asha_lc/",
+      codeforces: "https://codeforces.com/profile/tourist_x",
+      codechef: "https://www.codechef.com/users/asha_cc",
+      gfg: "https://www.geeksforgeeks.org/user/asha_g/",
+      hackerrank: "https://www.hackerrank.com/profile/asha_hr",
+    });
+
+    // __CLEAR__ unlinks; empty cells mean no change and are omitted.
+    expect(parsed.rows[1]!.parsed!.handles).toEqual({ github: { kind: "clear" } });
+
+    // Wrong platform, wrong path and bad patterns are row errors on the right column.
+    expect(parsed.rows[2]!.parsed).toBeNull();
+    expect(parsed.rows[2]!.errors.map((e) => e.field).sort()).toEqual(
+      ["codechef", "codeforces", "github", "leetcode", "linkedin"].sort(),
+    );
+    expect(parsed.rows[2]!.errors.find((e) => e.field === "github")?.message).toMatch(/GitLab/);
   });
 
   it("reports missing required columns, unknown columns, and duplicate headers", () => {
@@ -164,6 +198,7 @@ describe("Student import header & row contract (Prompt 9.2)", () => {
       section: { kind: "empty" },
       phone: { kind: "empty" },
       track: { kind: "empty" },
+      handles: {},
     });
   });
 });

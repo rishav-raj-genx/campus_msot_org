@@ -47,9 +47,14 @@ export default async function AdminStudentsPage({
             deactivated, graduated or transferred records.
           </p>
         </div>
-        <Link href="/admin/students/new" className={buttonClasses("primary", "sm")}>
-          Add student
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/students/import" className={buttonClasses("secondary", "sm")}>
+            Import CSV
+          </Link>
+          <Link href="/admin/students/new" className={buttonClasses("primary", "sm")}>
+            Add student
+          </Link>
+        </div>
       </div>
 
       <Suspense

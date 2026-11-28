@@ -9,9 +9,23 @@ import {
   normalizeEmail,
   normalizeRollNo,
 } from "../auth";
+import { correctStudentHandle } from "../dal/external-accounts";
 import { RuleViolationError } from "../dal/rules";
+import { createStudent, updateStudent } from "../dal/student-management";
+import {
+  isExternalAccountPlatform,
+  normalizePhone,
+  normalizePlatformHandle,
+  PLATFORM_LABELS,
+  type ExternalAccountPlatform,
+  type NormalizedHandle,
+  type ProfileHandlePlatform,
+} from "../profiles";
 import {
   CLEAR_TOKEN,
+  ImportFileRejectionError,
+  type ImportApplyHooks,
+  type ImportApplyResult,
   type ImportContract,
   type ImportFieldCell,
   type ImportFieldDiff,
@@ -21,6 +35,8 @@ import {
   type ValidatedCsvRow,
 } from "./types";
 
+import type { Scope } from "../authz";
+
 const {
   academicSession,
   allowedEmailDomain,
@@ -28,6 +44,7 @@ const {
   batchSessionYear,
   campus,
   enrolment,
+  externalAccount,
   section,
   student,
   studentProfile,
@@ -61,6 +78,7 @@ export const ACADEMIC_IMPORT_COLUMNS = [
   "held_on",
 ] as const;
 
+/** Handle columns (plan.md §14.1.2), parsed with the profile normalisers (Prompt 10.2). */
 export const HANDLE_IMPORT_COLUMNS = [
   "github",
   "linkedin",
@@ -69,14 +87,16 @@ export const HANDLE_IMPORT_COLUMNS = [
   "codechef",
   "gfg",
   "hackerrank",
+] as const satisfies readonly ProfileHandlePlatform[];
+
+export const STUDENT_IMPORT_ALLOWED_COLUMNS = [
+  ...STUDENT_ROSTER_ALLOWED_COLUMNS,
+  ...HANDLE_IMPORT_COLUMNS,
 ] as const;
 
-const ALLOWED_ROSTER_SET = new Set<string>(STUDENT_ROSTER_ALLOWED_COLUMNS);
+const ALLOWED_COLUMN_SET = new Set<string>(STUDENT_IMPORT_ALLOWED_COLUMNS);
 const ACADEMIC_SET = new Set<string>(ACADEMIC_IMPORT_COLUMNS);
-const HANDLE_SET = new Set<string>(HANDLE_IMPORT_COLUMNS);
 
-const E164_RE = /^\+[1-9]\d{6,14}$/;
-const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/;
 const INTEGER_STRING_RE = /^\d+$/;
 const EMAIL_CHECK = z.email("Enter a valid email address.");
 
@@ -119,14 +139,6 @@ export const studentImportHeaderSchema = z.array(z.string()).superRefine((header
     });
   }
 
-  const handleFound = headers.filter((h) => HANDLE_SET.has(h));
-  if (handleFound.length > 0) {
-    ctx.addIssue({
-      code: "custom",
-      message: `Handle columns (${handleFound.join(", ")}) are available after Phase 10. Remove them to import roster fields.`,
-    });
-  }
-
   for (const req of STUDENT_ROSTER_REQUIRED_COLUMNS) {
     if (!seen.has(req)) {
       ctx.addIssue({
@@ -137,34 +149,38 @@ export const studentImportHeaderSchema = z.array(z.string()).superRefine((header
   }
 
   const unknown = headers.filter(
-    (h) => h !== "" && !ALLOWED_ROSTER_SET.has(h) && !ACADEMIC_SET.has(h) && !HANDLE_SET.has(h),
+    (h) => h !== "" && !ALLOWED_COLUMN_SET.has(h) && !ACADEMIC_SET.has(h),
   );
   if (unknown.length > 0) {
     ctx.addIssue({
       code: "custom",
-      message: `Unknown column(s): ${unknown.join(", ")}. Allowed roster columns: ${STUDENT_ROSTER_ALLOWED_COLUMNS.join(", ")}.`,
+      message: `Unknown column(s): ${unknown.join(", ")}. Allowed columns: ${STUDENT_IMPORT_ALLOWED_COLUMNS.join(", ")}.`,
     });
   }
 });
 
-/** Normalize E.164 or 10-digit Indian mobile numbers to canonical E.164. */
-export function normalizeImportPhone(
-  raw: string,
-):
-  { readonly ok: true; readonly value: string } | { readonly ok: false; readonly message: string } {
-  const compact = raw.replace(/[\s()-]/g, "");
-  if (INDIAN_MOBILE_RE.test(compact)) {
-    return { ok: true, value: `+91${compact}` };
-  }
-  if (E164_RE.test(compact)) {
-    return { ok: true, value: compact };
-  }
-  return {
-    ok: false,
-    message:
-      "Enter a valid E.164 phone number (e.g. +919876543210) or a 10-digit Indian mobile number.",
-  };
+/** Audiences that may read and write a student's phone (FIELD_REGISTRY ceiling `campus_admin_staff`). */
+function canUsePhone(scope: Scope): boolean {
+  return scope.audience === "campus_admin_staff" || scope.audience === "super_admin";
 }
+
+/**
+ * Columns this uploader may not use reject the whole file (plan.md §14.1.1 step 2). A student
+ * campus admin (President, VP) cannot see phone numbers, so a `phone` column is refused rather than
+ * silently ignored.
+ */
+export function assertStudentImportColumnsAllowed(scope: Scope, headers: readonly string[]): void {
+  if (headers.includes("phone") && !canUsePhone(scope)) {
+    throw new ImportFileRejectionError(
+      "column_not_permitted",
+      "The phone column can only be imported by staff campus admins and Mirai HQ. Remove the phone column and upload the file again.",
+      ["phone"],
+    );
+  }
+}
+
+/** Normalize E.164 or 10-digit Indian mobile numbers to canonical E.164 (shared with profiles). */
+export const normalizeImportPhone = normalizePhone;
 
 function parseCellState(
   raw: string | undefined,
@@ -187,7 +203,15 @@ export interface StudentImportParsedRow {
   readonly section: ImportFieldCell<string>;
   readonly phone: ImportFieldCell<string>;
   readonly track: ImportFieldCell<string>;
+  /** Only columns with a value (`set`) or `__CLEAR__` appear; an empty cell means no change. */
+  readonly handles: Readonly<
+    Partial<Record<ProfileHandlePlatform, ImportFieldCell<NormalizedHandle>>>
+  >;
 }
+
+export type StudentImportHandles = Readonly<
+  Partial<Record<ProfileHandlePlatform, NormalizedHandle | null>>
+>;
 
 export const studentImportRowSchema: z.ZodType<StudentImportParsedRow> = z
   .record(z.string(), z.string())
@@ -333,6 +357,21 @@ export const studentImportRowSchema: z.ZodType<StudentImportParsedRow> = z
       }
     }
 
+    const handles: Partial<Record<ProfileHandlePlatform, ImportFieldCell<NormalizedHandle>>> = {};
+    for (const platform of HANDLE_IMPORT_COLUMNS) {
+      const cell = parseCellState(raw[platform]);
+      if (cell.kind === "clear") {
+        handles[platform] = { kind: "clear" };
+      } else if (cell.kind === "set") {
+        const normalized = normalizePlatformHandle(platform, cell.value);
+        if (!normalized.ok) {
+          ctx.addIssue({ code: "custom", path: [platform], message: normalized.error.message });
+        } else {
+          handles[platform] = { kind: "set", value: normalized.value };
+        }
+      }
+    }
+
     return {
       rollNo,
       name,
@@ -341,6 +380,7 @@ export const studentImportRowSchema: z.ZodType<StudentImportParsedRow> = z
       section: sectionCell,
       phone,
       track,
+      handles,
     };
   });
 
@@ -385,6 +425,8 @@ export interface MatchedCampusStudent {
   readonly sectionId: string | null;
   readonly sectionCode: string | null;
   readonly track: string | null;
+  /** Active handles (and the LinkedIn profile URL) by platform. */
+  readonly handles: ReadonlyMap<ProfileHandlePlatform, NormalizedHandle>;
 }
 
 export interface StudentImportExistingMatches {
@@ -398,7 +440,15 @@ export interface StudentImportExistingMatches {
     { readonly id: string; readonly campusId: string; readonly rollNo: string }
   >;
   readonly userByEmail: ReadonlyMap<string, { readonly id: string; readonly email: string }>;
+  /** Active holders of the handles in the file, keyed `platform:handle_normalized`. */
+  readonly handleHolders: ReadonlyMap<
+    string,
+    { readonly studentId: string; readonly campusId: string; readonly rollNo: string }
+  >;
 }
+
+const handleKey = (platform: string, handleNormalized: string) =>
+  `${platform}:${handleNormalized.toLowerCase()}`;
 
 export interface StudentCreatePayload extends Record<string, unknown> {
   readonly kind: "create";
@@ -412,6 +462,7 @@ export interface StudentCreatePayload extends Record<string, unknown> {
   readonly sectionCode: string | null;
   readonly phone: string | null;
   readonly track: string | null;
+  readonly handles: StudentImportHandles;
 }
 
 export interface StudentUpdatePayload extends Record<string, unknown> {
@@ -427,6 +478,10 @@ export interface StudentUpdatePayload extends Record<string, unknown> {
   readonly sectionCode?: string | null;
   readonly phone?: string | null;
   readonly track?: string | null;
+  /** Whether any roster field (not only handles) changes. */
+  readonly rosterChanged?: boolean;
+  /** Handle changes only (`null` clears). Present only when at least one handle changes. */
+  readonly handles?: StudentImportHandles;
 }
 
 export interface StudentNoopPayload extends Record<string, unknown> {
@@ -473,11 +528,15 @@ export async function resolveStudentImportRefs(
     .limit(1);
 
   if (!campusRow) {
-    throw new RuleViolationError("Target campus was not found.", "campusId", "campus_not_found");
+    throw new RuleViolationError(
+      "That campus no longer exists. Choose a campus from the list.",
+      "campusId",
+      "campus_not_found",
+    );
   }
   if (campusRow.status !== "active") {
     throw new RuleViolationError(
-      "Students can only be imported into an active campus.",
+      "Students can only be imported into an active campus. Choose an active campus, or ask Mirai HQ to reactivate this one.",
       "campusId",
       "campus_not_active",
     );
@@ -608,6 +667,7 @@ export async function matchExistingStudentsForImport(
         status: student.status,
         userId: student.userId,
         track: studentProfile.track,
+        linkedinUrl: studentProfile.linkedinUrl,
         batchId: enrolment.batchId,
         batchLabel: batch.label,
         sectionId: enrolment.sectionId,
@@ -638,6 +698,7 @@ export async function matchExistingStudentsForImport(
           sectionId: r.sectionId ?? null,
           sectionCode: r.sectionCode ?? null,
           track: r.track ?? null,
+          handles: linkedinHandles(r.linkedinUrl),
         });
       } else {
         otherCampusByRollNo.set(normalizedRoll, {
@@ -684,12 +745,174 @@ export async function matchExistingStudentsForImport(
     }
   }
 
+  // Current handles of the matched students (one query), merged into their LinkedIn entry.
+  const matchedIds = [...sameCampusByRollNo.values()].map((m) => m.id);
+  if (matchedIds.length > 0) {
+    const handleRows = await ctx.db
+      .select({
+        studentId: externalAccount.studentId,
+        platform: externalAccount.platform,
+        handle: externalAccount.handle,
+        handleNormalized: externalAccount.handleNormalized,
+        profileUrl: externalAccount.profileUrl,
+      })
+      .from(externalAccount)
+      .where(and(inArray(externalAccount.studentId, matchedIds), eq(externalAccount.active, true)));
+    const byStudent = new Map<string, MatchedCampusStudent>(
+      [...sameCampusByRollNo.values()].map((m) => [m.id, m] as const),
+    );
+    for (const h of handleRows) {
+      const m = byStudent.get(h.studentId);
+      if (!m) continue;
+      (m.handles as Map<ProfileHandlePlatform, NormalizedHandle>).set(h.platform, {
+        platform: h.platform,
+        handle: h.handle,
+        handleNormalized: h.handleNormalized.toLowerCase(),
+        url: h.profileUrl,
+      });
+    }
+  }
+
+  // Who currently holds each handle named in the file (one query per platform present).
+  const handleHolders = new Map<
+    string,
+    { readonly studentId: string; readonly campusId: string; readonly rollNo: string }
+  >();
+  const wanted = new Map<string, Set<string>>();
+  for (const row of rows) {
+    for (const [platform, cell] of Object.entries(row.parsed?.handles ?? {})) {
+      if (cell?.kind !== "set" || !isExternalAccountPlatform(platform as ProfileHandlePlatform)) {
+        continue;
+      }
+      const set = wanted.get(platform) ?? new Set<string>();
+      set.add(cell.value.handleNormalized);
+      wanted.set(platform, set);
+    }
+  }
+  for (const [platform, handles] of wanted) {
+    const holders = await ctx.db
+      .select({
+        studentId: externalAccount.studentId,
+        handleNormalized: externalAccount.handleNormalized,
+        campusId: student.campusId,
+        rollNo: student.rollNo,
+      })
+      .from(externalAccount)
+      .innerJoin(student, eq(student.id, externalAccount.studentId))
+      .where(
+        and(
+          eq(externalAccount.platform, platform as ExternalAccountPlatform),
+          eq(externalAccount.active, true),
+          inArray(externalAccount.handleNormalized, [...handles]),
+        ),
+      );
+    for (const h of holders) {
+      handleHolders.set(handleKey(platform, h.handleNormalized), {
+        studentId: h.studentId,
+        campusId: h.campusId,
+        rollNo: h.rollNo,
+      });
+    }
+  }
+
   return {
     sameCampusByRollNo,
     otherCampusByRollNo,
     studentByEmail,
     userByEmail,
+    handleHolders,
   };
+}
+
+function linkedinHandles(
+  url: string | null | undefined,
+): Map<ProfileHandlePlatform, NormalizedHandle> {
+  const map = new Map<ProfileHandlePlatform, NormalizedHandle>();
+  if (url) {
+    const parsed = normalizePlatformHandle("linkedin", url);
+    if (parsed.ok) map.set("linkedin", parsed.value);
+  }
+  return map;
+}
+
+interface HandlePlan {
+  readonly errors: ImportRowError[];
+  readonly diff: ImportFieldDiff[];
+  readonly changes: Partial<Record<ProfileHandlePlatform, NormalizedHandle | null>>;
+}
+
+/**
+ * Plan the handle columns of one row (plan.md §14.1.2): empty = no change, `__CLEAR__` = unlink,
+ * a handle held by another active student = row rejected, the same handle twice in the file =
+ * every copy rejected.
+ */
+function planHandles(
+  parsed: StudentImportParsedRow,
+  matched: MatchedCampusStudent | undefined,
+  existing: StudentImportExistingMatches,
+  fileHandleRows: ReadonlyMap<string, readonly number[]>,
+  scope: Scope,
+): HandlePlan {
+  const errors: ImportRowError[] = [];
+  const diff: ImportFieldDiff[] = [];
+  const changes: Partial<Record<ProfileHandlePlatform, NormalizedHandle | null>> = {};
+  for (const platform of HANDLE_IMPORT_COLUMNS) {
+    const cell = parsed.handles[platform];
+    if (!cell) continue;
+    const label = PLATFORM_LABELS[platform];
+    const current = matched?.handles.get(platform) ?? null;
+    if (cell.kind === "clear") {
+      if (current) {
+        changes[platform] = null;
+        diff.push({ field: platform, label, kind: "clear", before: current.handle, after: null });
+      }
+      continue;
+    }
+    if (cell.kind !== "set") continue;
+    const value = cell.value;
+    if (isExternalAccountPlatform(platform)) {
+      const dupRows = fileHandleRows.get(handleKey(platform, value.handleNormalized)) ?? [];
+      if (dupRows.length > 1) {
+        errors.push({
+          field: platform,
+          code: "duplicate_handle_in_file",
+          message: `${label} handle "${value.handle}" appears ${dupRows.length} times in the file (rows ${dupRows.join(", ")}). A handle can belong to only one student.`,
+        });
+        continue;
+      }
+      const holder = existing.handleHolders.get(handleKey(platform, value.handleNormalized));
+      if (holder && holder.studentId !== matched?.id) {
+        const visible = scope.campusIds === "all" || scope.campusIds.includes(holder.campusId);
+        errors.push({
+          field: platform,
+          code: "handle_conflict",
+          message: visible
+            ? `${label} handle "${value.handle}" is already linked to student ${holder.rollNo}. Remove it there first, or fix this row.`
+            : `${label} handle "${value.handle}" is already linked to a student on another campus. Check the handle, or ask Mirai HQ to resolve it.`,
+        });
+        continue;
+      }
+    }
+    if (current && current.handle === value.handle && current.url === value.url) continue;
+    changes[platform] = value;
+    diff.push({
+      field: platform,
+      label,
+      kind: current ? "change" : "set",
+      before: current?.handle ?? null,
+      after: value.handle,
+    });
+  }
+  return { errors, diff, changes };
+}
+
+function sectionChoices(refs: StudentImportRefs, batchId: string): string {
+  const codes = [...(refs.sectionsByBatchId.get(batchId)?.values() ?? [])]
+    .map((s) => s.code)
+    .sort();
+  return codes.length > 0
+    ? `Use one of: ${codes.join(", ")}, or leave section empty.`
+    : "This batch has no sections yet: leave section empty.";
 }
 
 function isEmailDomainAllowed(email: string, allowedDomains: readonly string[]): boolean {
@@ -704,42 +927,53 @@ export function diffStudentImportRows(
   refs: StudentImportRefs,
   existing: StudentImportExistingMatches,
 ): PlannedImportRow<StudentImportPlannedPayload>[] {
-  const canSeePhone =
-    ctx.scope.audience === "campus_admin_staff" || ctx.scope.audience === "super_admin";
+  const canSeePhone = canUsePhone(ctx.scope);
 
-  const seenRollNos = new Map<string, number>();
-  const seenEmails = new Map<string, number>();
+  // In-file duplicates: every occurrence is rejected (plan.md §14.1.1 step 3), because the file does
+  // not say which copy is correct. The message lists all rows so the uploader can fix the source.
+  const rollRows = new Map<string, number[]>();
+  const emailRows = new Map<string, number[]>();
+  const fileHandleRows = new Map<string, number[]>();
+  const rollKey = (row: ValidatedCsvRow<StudentImportParsedRow>): string | null => {
+    const rawRoll = row.raw.roll_no?.trim();
+    return rawRoll && rawRoll !== CLEAR_TOKEN ? normalizeRollNo(rawRoll) : null;
+  };
+  for (const row of rows) {
+    const roll = rollKey(row);
+    if (roll) rollRows.set(roll, [...(rollRows.get(roll) ?? []), row.rowNo]);
+    if (row.parsed?.email.kind === "set") {
+      const email = row.parsed.email.value;
+      emailRows.set(email, [...(emailRows.get(email) ?? []), row.rowNo]);
+    }
+    for (const [platform, cell] of Object.entries(row.parsed?.handles ?? {})) {
+      if (cell?.kind !== "set") continue;
+      const key = handleKey(platform, cell.value.handleNormalized);
+      fileHandleRows.set(key, [...(fileHandleRows.get(key) ?? []), row.rowNo]);
+    }
+  }
 
   return rows.map((row): PlannedImportRow<StudentImportPlannedPayload> => {
-    const rawRoll = row.raw.roll_no?.trim();
-    const normalizedRollForDup =
-      rawRoll && rawRoll !== CLEAR_TOKEN ? normalizeRollNo(rawRoll) : null;
+    const normalizedRollForDup = rollKey(row);
 
     const errors: ImportRowError[] = [...row.errors];
 
-    if (normalizedRollForDup) {
-      const firstRollRow = seenRollNos.get(normalizedRollForDup);
-      if (firstRollRow !== undefined) {
-        errors.push({
-          field: "roll_no",
-          code: "duplicate_roll_no_in_file",
-          message: `Duplicate roll_no "${normalizedRollForDup}" in file (first seen at row ${firstRollRow}).`,
-        });
-      } else {
-        seenRollNos.set(normalizedRollForDup, row.rowNo);
-      }
+    const dupRollRows = normalizedRollForDup ? (rollRows.get(normalizedRollForDup) ?? []) : [];
+    if (dupRollRows.length > 1) {
+      errors.push({
+        field: "roll_no",
+        code: "duplicate_roll_no_in_file",
+        message: `roll_no "${normalizedRollForDup}" appears ${dupRollRows.length} times in the file (rows ${dupRollRows.join(", ")}). Keep one row per student.`,
+      });
     }
 
     if (row.parsed?.email.kind === "set") {
-      const firstEmailRow = seenEmails.get(row.parsed.email.value);
-      if (firstEmailRow !== undefined) {
+      const dupEmailRows = emailRows.get(row.parsed.email.value) ?? [];
+      if (dupEmailRows.length > 1) {
         errors.push({
           field: "email",
           code: "duplicate_email_in_file",
-          message: `Duplicate email "${row.parsed.email.value}" in file (first seen at row ${firstEmailRow}).`,
+          message: `email "${row.parsed.email.value}" appears ${dupEmailRows.length} times in the file (rows ${dupEmailRows.join(", ")}). Each student needs a unique email.`,
         });
-      } else {
-        seenEmails.set(row.parsed.email.value, row.rowNo);
       }
     }
 
@@ -757,12 +991,16 @@ export function diffStudentImportRows(
     const parsed = row.parsed;
     const rollNo = parsed.rollNo;
 
-    const otherCampusMatch = existing.otherCampusByRollNo.get(rollNo);
+    // Match key is the roll number within the importing campus. Only a roll number that is unknown
+    // here but exists on another campus is rejected (plan.md §14.1.2).
+    const otherCampusMatch = existing.sameCampusByRollNo.has(rollNo)
+      ? undefined
+      : existing.otherCampusByRollNo.get(rollNo);
     if (otherCampusMatch) {
       errors.push({
         field: "roll_no",
         code: "cross_campus_roll_no",
-        message: `roll_no ${rollNo} belongs to campus ${otherCampusMatch.campusName}.`,
+        message: `roll_no ${rollNo} belongs to campus ${otherCampusMatch.campusName}. Students move between campuses only through an HQ transfer.`,
       });
       return {
         rowNo: row.rowNo,
@@ -778,7 +1016,7 @@ export function diffStudentImportRows(
       errors.push({
         field: "roll_no",
         code: "student_roll_pattern",
-        message: `Roll number "${rollNo}" does not match this campus's roll pattern.`,
+        message: `Roll number "${rollNo}" does not match this campus's roll-number format (${refs.campus.rollNoPattern.source}). Check the roll number.`,
       });
     }
 
@@ -797,6 +1035,8 @@ export function diffStudentImportRows(
     }
 
     const matched = existing.sameCampusByRollNo.get(rollNo);
+    const handlePlan = planHandles(parsed, matched, existing, fileHandleRows, ctx.scope);
+    errors.push(...handlePlan.errors);
 
     if (parsed.email.kind === "set") {
       const email = parsed.email.value;
@@ -805,7 +1045,7 @@ export function diffStudentImportRows(
         errors.push({
           field: "email",
           code: "disallowed_email_domain",
-          message: `email "${email}" is not on an allowed student domain.`,
+          message: `email "${email}" is not on an allowed student domain. Use the student's official college email.`,
         });
       }
 
@@ -823,7 +1063,7 @@ export function diffStudentImportRows(
         errors.push({
           field: "email",
           code: "duplicate_email",
-          message: `email "${email}" is already used by another account.`,
+          message: `email "${email}" is already used by another account. Use the student's own official email.`,
         });
       }
     }
@@ -859,13 +1099,13 @@ export function diffStudentImportRows(
           errors.push({
             field: "year",
             code: "batch_year_not_found",
-            message: `No active batch is mapped to year ${parsed.year.value} in session ${refs.currentSession.label}.`,
+            message: `No active batch is mapped to year ${parsed.year.value} in session ${refs.currentSession.label}. Check the year, or ask Mirai HQ to map a batch to it.`,
           });
         } else if (candidates.length > 1) {
           errors.push({
             field: "year",
             code: "ambiguous_batch_year",
-            message: `Multiple active batches map to year ${parsed.year.value} in session ${refs.currentSession.label}.`,
+            message: `Multiple active batches map to year ${parsed.year.value} in session ${refs.currentSession.label}. Ask Mirai HQ to fix the year map; until then add these students one by one.`,
           });
         } else {
           resolvedBatch = candidates[0]!;
@@ -880,7 +1120,7 @@ export function diffStudentImportRows(
           errors.push({
             field: "section",
             code: "section_not_found",
-            message: `Section "${parsed.section.value}" does not exist in batch ${resolvedBatch.label}.`,
+            message: `Section "${parsed.section.value}" does not exist in batch ${resolvedBatch.label}. ${sectionChoices(refs, resolvedBatch.id)}`,
           });
         } else {
           resolvedSection = foundSection;
@@ -940,6 +1180,11 @@ export function diffStudentImportRows(
       if (trackVal) {
         diff.push({ field: "track", label: "Track", kind: "set", before: null, after: trackVal });
       }
+      diff.push(...handlePlan.diff);
+      const createHandles: Partial<Record<ProfileHandlePlatform, NormalizedHandle>> = {};
+      for (const [platform, value] of Object.entries(handlePlan.changes)) {
+        if (value) createHandles[platform as ProfileHandlePlatform] = value;
+      }
 
       return {
         rowNo: row.rowNo,
@@ -958,6 +1203,7 @@ export function diffStudentImportRows(
           sectionCode: resolvedSection?.code ?? null,
           phone: phoneVal,
           track: trackVal,
+          handles: createHandles,
         },
         diff,
       };
@@ -975,13 +1221,13 @@ export function diffStudentImportRows(
         errors.push({
           field: "year",
           code: "batch_year_not_found",
-          message: `No active batch is mapped to year ${parsed.year.value} in session ${refs.currentSession.label}.`,
+          message: `No active batch is mapped to year ${parsed.year.value} in session ${refs.currentSession.label}. Check the year, or ask Mirai HQ to map a batch to it.`,
         });
       } else if (candidates.length > 1) {
         errors.push({
           field: "year",
           code: "ambiguous_batch_year",
-          message: `Multiple active batches map to year ${parsed.year.value} in session ${refs.currentSession.label}.`,
+          message: `Multiple active batches map to year ${parsed.year.value} in session ${refs.currentSession.label}. Ask Mirai HQ to fix the year map; until then add these students one by one.`,
         });
       } else {
         const resolvedBatch = candidates[0]!;
@@ -1008,7 +1254,7 @@ export function diffStudentImportRows(
         errors.push({
           field: "section",
           code: "section_not_found",
-          message: `Section "${parsed.section.value}" does not exist in batch ${targetBatchLabel ?? targetBatchId}.`,
+          message: `Section "${parsed.section.value}" does not exist in batch ${targetBatchLabel ?? targetBatchId}. ${sectionChoices(refs, targetBatchId)}`,
         });
       } else {
         resolvedSection = foundSection;
@@ -1162,6 +1408,29 @@ export function diffStudentImportRows(
       });
     }
 
+    // Roster changes need an active batch; handle-only changes do not.
+    if (diff.length > 0 && !targetBatchId) {
+      return {
+        rowNo: row.rowNo,
+        action: "reject",
+        targetStudentId: matched.id,
+        errors: [
+          {
+            field: "year",
+            code: "year_required_no_active_enrolment",
+            message: "Student has no active batch enrolment; add their year so a batch can be set.",
+          },
+        ],
+        parsed: { kind: "reject", rollNo },
+        diff: [],
+      };
+    }
+
+    const rosterChanged = diff.length > 0;
+    diff.push(...handlePlan.diff);
+    const handleChanges =
+      Object.keys(handlePlan.changes).length > 0 ? { handles: handlePlan.changes } : {};
+
     if (diff.length === 0) {
       return {
         rowNo: row.rowNo,
@@ -1182,11 +1451,136 @@ export function diffStudentImportRows(
         kind: "update",
         studentId: matched.id,
         rollNo,
+        rosterChanged,
         ...updates,
+        ...handleChanges,
       },
       diff,
     };
   });
+}
+
+/**
+ * Apply re-validated student rows (Prompt 9.3) through the Phase 8 DAL (`createStudent`,
+ * `updateStudent`), so creates and updates enforce exactly the same rules as the single-student forms.
+ * Runs inside the caller's savepoint; any throw rolls back every row.
+ */
+export async function applyStudentImportRows(
+  ctx: ImportPipelineContext,
+  rows: readonly PlannedImportRow<StudentImportPlannedPayload>[],
+  hooks: ImportApplyHooks = {},
+): Promise<ImportApplyResult> {
+  const updateIds = rows
+    .filter((r) => r.action === "update" && r.targetStudentId)
+    .map((r) => r.targetStudentId!);
+  const current = new Map<
+    string,
+    {
+      rollNo: string;
+      fullName: string;
+      officialEmail: string;
+      phone: string | null;
+      batchId: string | null;
+      sectionId: string | null;
+      track: string | null;
+    }
+  >();
+  if (updateIds.length > 0) {
+    const found = await ctx.db
+      .select({
+        id: student.id,
+        rollNo: student.rollNo,
+        fullName: student.fullName,
+        officialEmail: student.officialEmail,
+        phone: student.phone,
+        batchId: enrolment.batchId,
+        sectionId: enrolment.sectionId,
+        track: studentProfile.track,
+      })
+      .from(student)
+      .leftJoin(enrolment, and(eq(enrolment.studentId, student.id), eq(enrolment.isActive, true)))
+      .leftJoin(studentProfile, eq(studentProfile.studentId, student.id))
+      .where(and(inArray(student.id, updateIds), eq(student.campusId, ctx.campusId)));
+    for (const r of found) {
+      current.set(r.id, {
+        rollNo: r.rollNo,
+        fullName: r.fullName,
+        officialEmail: r.officialEmail,
+        phone: r.phone,
+        batchId: r.batchId ?? null,
+        sectionId: r.sectionId ?? null,
+        track: r.track ?? null,
+      });
+    }
+  }
+
+  const createdByRowNo = new Map<number, string>();
+  let appliedRows = 0;
+  for (const row of rows) {
+    const payload = row.parsed;
+    if (row.action === "create" || row.action === "update") await hooks.beforeRow?.(row.rowNo);
+    if (row.action === "create" && payload.kind === "create") {
+      const created = await createStudent(ctx.scope, ctx.db, {
+        campusId: ctx.campusId,
+        rollNo: payload.rollNo,
+        fullName: payload.fullName,
+        officialEmail: payload.officialEmail,
+        batchId: payload.batchId,
+        sectionId: payload.sectionId,
+        phone: payload.phone,
+        track: payload.track,
+        now: ctx.now,
+      });
+      createdByRowNo.set(row.rowNo, created.id);
+      await applyImportHandles(ctx, created.id, payload.handles);
+    } else if (row.action === "update" && payload.kind === "update") {
+      const before = current.get(payload.studentId);
+      const batchId = payload.batchId ?? before?.batchId;
+      const rosterChanged = payload.rosterChanged !== false;
+      if (!before || (rosterChanged && !batchId)) {
+        throw new RuleViolationError(
+          `Row ${row.rowNo}: student ${payload.rollNo} changed since the preview. Upload the file again.`,
+          undefined,
+          "import_row_stale",
+        );
+      }
+      if (rosterChanged && batchId)
+        await updateStudent(ctx.scope, ctx.db, {
+          studentId: payload.studentId,
+          rollNo: before.rollNo,
+          fullName: payload.fullName ?? before.fullName,
+          officialEmail: payload.officialEmail ?? before.officialEmail,
+          batchId,
+          sectionId: "sectionId" in payload ? (payload.sectionId ?? null) : before.sectionId,
+          // `undefined` keeps the stored phone (updateStudent); null clears it.
+          phone: "phone" in payload ? (payload.phone ?? null) : undefined,
+          track: "track" in payload ? (payload.track ?? null) : before.track,
+          now: ctx.now,
+        });
+      await applyImportHandles(ctx, payload.studentId, payload.handles ?? {});
+    } else {
+      continue;
+    }
+    appliedRows++;
+    await hooks.afterRow?.(row.rowNo);
+  }
+  return { createdByRowNo, appliedRows };
+}
+
+/** Write a row's handle changes through the same service as the admin correction form. */
+async function applyImportHandles(
+  ctx: ImportPipelineContext,
+  studentId: string,
+  handles: StudentImportHandles,
+): Promise<void> {
+  for (const platform of HANDLE_IMPORT_COLUMNS) {
+    if (!(platform in handles)) continue;
+    await correctStudentHandle(ctx.scope, ctx.db, {
+      studentId,
+      platform,
+      value: handles[platform] ?? null,
+    });
+  }
 }
 
 export const STUDENT_IMPORT_CONTRACT: ImportContract<
@@ -1198,7 +1592,9 @@ export const STUDENT_IMPORT_CONTRACT: ImportContract<
   kind: "students",
   headerSchema: studentImportHeaderSchema,
   rowSchema: studentImportRowSchema,
+  assertColumnsAllowed: assertStudentImportColumnsAllowed,
   resolveRefs: resolveStudentImportRefs,
   matchExisting: (ctx, rows) => matchExistingStudentsForImport(ctx, rows),
   diff: diffStudentImportRows,
+  apply: applyStudentImportRows,
 };

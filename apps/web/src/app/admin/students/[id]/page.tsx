@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { scopeFor, NotFoundError } from "@campus-msot/core/authz";
+import { getOssDetail } from "@campus-msot/core/oss";
+
 import type { Metadata } from "next";
 
+import { OssDetailView } from "@/components/oss/views";
 import { type StudentDetailTab } from "@/components/students/student-detail-tabs";
 import { StudentDetailViewShell } from "@/components/students/student-detail-view";
 import { buttonClasses } from "@/components/ui/button";
@@ -41,8 +45,15 @@ export default async function AdminStudentDetailPage({
     );
   }
 
-  const initialTab: StudentDetailTab = query.tab === "activity" ? "activity" : "profile";
+  const initialTab: StudentDetailTab =
+    query.tab === "open-source" ? "open-source" : query.tab === "activity" ? "activity" : "profile";
 
+  let oss: Awaited<ReturnType<typeof getOssDetail>> | null = null;
+  try {
+    oss = await getOssDetail(await scopeFor(viewer, "open_source", "read"), id);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+  }
   return (
     <StudentDetailViewShell
       mode="admin"
@@ -51,7 +62,12 @@ export default async function AdminStudentDetailPage({
       activity={result.activity}
       batches={result.batches}
       transferTargets={[]}
+      handles={result.handles}
+      handleConflicts={result.handleConflicts}
       isSelf={result.isSelf}
+      openSourcePanel={
+        oss ? <OssDetailView data={oss} zone="admin" /> : <p>No active GitHub enrolment.</p>
+      }
       initialTab={initialTab}
       savedKey={query.saved}
     />

@@ -34,6 +34,7 @@ export async function resetLocalDatabase(
       );
     }
     await client.query("BEGIN");
+    await client.query('DROP SCHEMA IF EXISTS "pgboss" CASCADE');
     await client.query(`DROP SCHEMA IF EXISTS "${MIGRATIONS_TABLE.schema}" CASCADE`);
     await client.query("DROP SCHEMA IF EXISTS public CASCADE");
     await client.query("CREATE SCHEMA public AUTHORIZATION CURRENT_USER");

@@ -15,11 +15,16 @@
     "./list": "./src/list/index.ts",
     "./log": "./src/log/index.ts",
     "./mail": "./src/mail/index.ts",
+    "./profiles": "./src/profiles/index.ts",
     "./ratelimit": "./src/ratelimit/index.ts",
     "./settings": "./src/settings/index.ts",
     "./url": "./src/url/index.ts",
     "./validation": "./src/validation/index.ts",
-    "./validation/url": "./src/validation/url.ts"
+    "./validation/url": "./src/validation/url.ts",
+    "./jobs": "./src/jobs/index.ts",
+    "./sync": "./src/sync/index.ts",
+    "./github": "./src/github/index.ts",
+    "./oss": "./src/oss/index.ts"
   },
   "scripts": {
     "bootstrap:super-admin": "tsx --env-file-if-exists=../../.env scripts/bootstrap-super-admin.ts",
@@ -29,11 +34,14 @@
   "dependencies": {
     "@campus-msot/config": "workspace:*",
     "@campus-msot/db": "workspace:*",
+    "@campus-msot/integrations": "workspace:*",
+    "@opentelemetry/api": "1.9.0",
     "better-auth": "1.7.28",
     "csv-parse": "^7.0.3",
     "csv-stringify": "^6.9.0",
     "drizzle-orm": "^0.45.4",
     "nodemailer": "10.6.1",
+    "pg-boss": "12.40.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   },

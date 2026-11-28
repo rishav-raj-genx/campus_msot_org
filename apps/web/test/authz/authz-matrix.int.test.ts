@@ -19,6 +19,7 @@ import {
   ACTION_REGISTRY,
   ForbiddenError,
   NotFoundError,
+  ProfileIncompleteError,
   ROUTE_MANIFEST,
   UnauthenticatedError,
   action,
@@ -31,6 +32,7 @@ import {
   routeHandler,
   scopeFor,
   type Audience,
+  type AuthenticatedViewer,
   type RouteManifestEntry,
   type Viewer,
 } from "@campus-msot/core/authz";
@@ -49,9 +51,13 @@ import { getPublicCampusBySlug, getStudentById, listStudents } from "@campus-mso
 import {
   AUTHZ_MATRIX,
   assertMatrixCoverage,
+  INCOMPLETE_STUDENT_EXPECTATIONS,
   type AuthzMatrixRow,
   type MatrixOutcome,
 } from "./authz.matrix";
+import { CODEFORCES_ACTION_PROBES } from "./codeforces-probes";
+import { GITHUB_ACTION_PROBES } from "./github-probes";
+import { HANDLE_ACTION_PROBES } from "./handle-probes";
 import {
   HQ_ACTION_PROBES,
   HQ_ADMIN_ACTION_PROBES,
@@ -60,12 +66,27 @@ import {
   type Probe,
   type Tx,
 } from "./hq-probes";
+import {
+  IMPORT_ACTION_PROBES,
+  IMPORT_PROBE_DOMAIN,
+  insertProbeImportJob,
+  prepareImportWorld,
+} from "./import-probes";
+import { JOB_ACTION_PROBES } from "./jobs-probes";
+import { ONBOARDING_ACTION_PROBES } from "./onboarding-probes";
 import { STUDENT_ACTION_PROBES } from "./student-probes";
 
 import { GET as getHealth } from "@/app/api/health/route";
 import { requestActivationAction, verifyActivationAction } from "@/lib/activation-actions";
 import { handleGetExportCsv } from "@/lib/api-exports";
+import { handleGetImportReport } from "@/lib/api-import-report";
 import { handleGetMe } from "@/lib/api-me";
+import { handleGithubCallback } from "@/lib/github-callback";
+import {
+  correctStudentHandleAction,
+  linkOwnHandleAction,
+  resolveHandleConflictAction,
+} from "@/lib/handle-actions";
 import {
   assignStudentAdminAction,
   changeAdminTitleAction,
@@ -82,6 +103,15 @@ import {
   updateAccessSettingsAction,
   updateSecuritySettingsAction,
 } from "@/lib/hq-settings-actions";
+import {
+  confirmStudentImportAction,
+  sendStudentImportActivationsAction,
+  uploadStudentImportAction,
+} from "@/lib/import-actions";
+import { loadImportJobPage } from "@/lib/imports-page";
+import { loadJobsPage } from "@/lib/jobs-page";
+import { decideMemberGate, ONBOARDING_PATH } from "@/lib/member-gate";
+import { loadMemberHome } from "@/lib/member-home";
 import { revokeAllSessionsAction, revokeOwnSessionAction } from "@/lib/settings-actions";
 import {
   createStudentAction,
@@ -102,10 +132,16 @@ import "@/app/api/v1/me/route";
 import { proxy } from "@/proxy";
 
 const ACTION_PROBES: Readonly<Record<string, Probe>> = {
+  ...CODEFORCES_ACTION_PROBES,
+  ...GITHUB_ACTION_PROBES,
   ...HQ_ACTION_PROBES,
   ...HQ_ADMIN_ACTION_PROBES,
   ...HQ_SETTINGS_ACTION_PROBES,
   ...STUDENT_ACTION_PROBES,
+  ...IMPORT_ACTION_PROBES,
+  ...HANDLE_ACTION_PROBES,
+  ...ONBOARDING_ACTION_PROBES,
+  ...JOB_ACTION_PROBES,
 };
 
 function findWebHandlerFiles(dir: string, suffix: string): string[] {
@@ -146,12 +182,20 @@ function buildRequest(
   });
 }
 
-function evaluateZoneAccess(viewer: Viewer, zone: "app" | "admin" | "hq"): MatrixOutcome {
+function evaluateZoneAccess(
+  viewer: Viewer,
+  zone: "app" | "admin" | "hq",
+  pathname: string,
+): MatrixOutcome {
   if (!viewer.authenticated) return "redirect_login";
 
   if (zone === "app") {
-    const decision = can(viewer, "profile:read_own", { studentId: viewer.student?.id });
-    return decision.allowed ? "allow" : "deny";
+    // The real member gate used by the /app layout (Phase 10.3).
+    const gate = decideMemberGate(viewer, pathname);
+    if (gate.kind === "redirect") {
+      return gate.to === ONBOARDING_PATH ? "redirect_onboarding" : "redirect_member_home";
+    }
+    return gate.kind;
   }
 
   if (zone === "admin") {
@@ -246,8 +290,22 @@ async function assertRouteExecution(
       expect(proxyResponse.headers.get("x-middleware-next")).toBe("1");
     }
 
-    const actualOutcome = evaluateZoneAccess(entry.viewer, manifestEntry.zone);
+    const actualOutcome = evaluateZoneAccess(
+      entry.viewer,
+      manifestEntry.zone,
+      manifestEntry.samplePath,
+    );
     expect(actualOutcome, `${row.key} (${fixtureId})`).toBe(expected);
+    if (row.key === "route.hq.jobs") {
+      const result = await loadJobsPage(entry.viewer, tx);
+      expect(result.status).toBe(expected === "allow" ? "ok" : "denied");
+      expect(result).not.toHaveProperty("data");
+      if (result.status === "ok") {
+        expect(result.dashboard.runs.every((run) => !("data" in run) && !("output" in run))).toBe(
+          true,
+        );
+      }
+    }
     return;
   }
 
@@ -300,6 +358,16 @@ async function assertRouteExecution(
     return;
   }
 
+  if (row.key === "api.github.callback") {
+    const response = await handleGithubCallback(req, {
+      db: tx,
+      getViewer: () => Promise.resolve(entry.viewer),
+      withTransaction: (fn) => tx.transaction(fn),
+    });
+    expect(response.status).toBe(expected === "allow" ? 303 : fixtureId === "anon" ? 401 : 403);
+    return;
+  }
+
   if (row.key === "api.me.get") {
     const res = await handleGetMe(req, {
       db: tx,
@@ -314,6 +382,40 @@ async function assertRouteExecution(
     expect(res.status, `${row.key} (${fixtureId})`).toBe(200);
     const json = (await res.json()) as unknown;
     assertNoForbiddenKeys(json, row.forbiddenKeys?.[entry.audience], `${row.key} (${fixtureId})`);
+    return;
+  }
+
+  if (row.key === "api.imports.report") {
+    // A real job on campus G inside a savepoint (rolled back after the request).
+    await tx.transaction(async (sp) => {
+      const job = await insertProbeImportJob(sp, fixtureSet, fixtureSet.campuses.G.id, "applied");
+      const reportReq = buildRequest(fixtureSet.baseURL, `/api/v1/imports/${job.id}/report`, {
+        cookie: entry.cookie,
+      });
+      const res = await handleGetImportReport(reportReq, {
+        db: sp,
+        getViewer: async (r) => getViewer({ auth: fixtureSet.auth, headers: r.headers, db: sp }),
+        withTransaction: async (fn) => fn(sp),
+      });
+      const label = `${row.key} (${fixtureId})`;
+      if (expected === "deny") {
+        expect(res.status, label).toBe(fixtureId === "anon" ? 401 : 403);
+      } else if (expected === "404") {
+        expect(res.status, label).toBe(404);
+      } else {
+        expect(res.status, label).toBe(200);
+        expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+        const text = await res.text();
+        expect(text.replace(/^\uFEFF/, "").split("\n")[0]).toBe(
+          "row_no,roll_no,planned_action,outcome,changes,errors,activation_email",
+        );
+        const [audit] = await sp
+          .select()
+          .from(schema.auditLog)
+          .where(eq(schema.auditLog.entityId, job.id));
+        expect(audit?.action, label).toBe("export.csv");
+      }
+    });
     return;
   }
 
@@ -1280,5 +1382,264 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       const hqCsv = await hqRes.text();
       expect(hqCsv).toContain(stuJ1Roll);
       expect(hqCsv).not.toContain(stuG1Roll);
+    }));
+  it("student CSV import (9.3): another campus's job is 404 everywhere, cross-campus upload is 403, audits written", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { caG, caJ, presG, stuG1, sa } = fixtureSet.fixtures;
+      await prepareImportWorld(tx, fixtureSet);
+      const deps = (viewer: Viewer) => ({
+        db: tx,
+        getViewer: () => Promise.resolve(viewer),
+        withTransaction: (fn: (t: never) => Promise<unknown>) => fn(tx as never),
+        headers: new Headers({ "x-request-id": "matrix-import" }),
+      });
+
+      // Campus G admin uploads into G (campus from the grant) and the dry run is audited.
+      const uploaded = await uploadStudentImportAction(
+        {
+          fileName: "g.csv",
+          bytes: new TextEncoder().encode(
+            `roll_no,name,email,year\nIMP-G-1,DEMO G One,impg1@${IMPORT_PROBE_DOMAIN},1\n`,
+          ),
+        },
+        deps(caG.viewer) as never,
+      );
+      expect(uploaded.campusId).toBe(fixtureSet.campuses.G.id);
+      const dryAudit = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.entityId, uploaded.jobId));
+      expect(dryAudit.map((a) => a.action)).toContain("import.dry_run");
+
+      // Campus J admin: the G job does not exist for them (page, confirm, emails).
+      expect((await loadImportJobPage(caJ.viewer, "admin", uploaded.jobId, {}, tx)).status).toBe(
+        "not_found",
+      );
+      await expect(
+        confirmStudentImportAction({ jobId: uploaded.jobId }, deps(caJ.viewer) as never),
+      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(
+        sendStudentImportActivationsAction({ jobId: uploaded.jobId }, deps(caJ.viewer) as never),
+      ).rejects.toBeInstanceOf(NotFoundError);
+      // ...and naming campus G in an upload is refused (403) and audited as authz.denied.
+      await expect(
+        uploadStudentImportAction(
+          {
+            fileName: "tamper.csv",
+            bytes: new TextEncoder().encode("roll_no\nX-1\n"),
+            campusId: fixtureSet.campuses.G.id,
+          },
+          deps(caJ.viewer) as never,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+
+      // Students cannot open or act on import jobs.
+      expect((await loadImportJobPage(stuG1.viewer, "admin", uploaded.jobId, {}, tx)).status).toBe(
+        "denied",
+      );
+      await expect(
+        confirmStudentImportAction({ jobId: uploaded.jobId }, deps(stuG1.viewer) as never),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+
+      // The President of G and HQ can see it; HQ in the HQ zone, the President in /admin.
+      expect((await loadImportJobPage(presG.viewer, "admin", uploaded.jobId, {}, tx)).status).toBe(
+        "ok",
+      );
+      expect((await loadImportJobPage(sa.viewer, "hq", uploaded.jobId, {}, tx)).status).toBe("ok");
+      expect((await loadImportJobPage(sa.viewer, "admin", uploaded.jobId, {}, tx)).status).toBe(
+        "denied",
+      );
+
+      // Campus G admin confirms: applied, audited as import.apply with counts.
+      const applied = await confirmStudentImportAction(
+        { jobId: uploaded.jobId },
+        deps(caG.viewer) as never,
+      );
+      expect(applied.outcome).toBe("applied");
+      const applyAudit = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.entityId, uploaded.jobId));
+      const row = applyAudit.find((a) => a.action === "import.apply");
+      expect(row?.meta).toMatchObject({ outcome: "applied", createCount: 1, createdStudents: 1 });
+    }));
+
+  it("platform handles (10.2): cross-campus correction → 404, self-link is own-record only, conflicts flagged and audited", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { caG, caJ, presG, stuG1, stuG2, stuJ1, sa } = fixtureSet.fixtures;
+      const deps = (viewer: Viewer) => ({
+        db: tx,
+        getViewer: () => Promise.resolve(viewer),
+        withTransaction: (fn: (t: never) => Promise<unknown>) => fn(tx as never),
+        headers: new Headers({ "x-request-id": "matrix-handles" }),
+      });
+      const stuJ1Id = stuJ1.studentId!;
+      const stuG2Id = stuG2.studentId!;
+
+      // Campus G admin / President correcting a campus J student's handle → 404, nothing written.
+      for (const actor of [caG, presG]) {
+        await expect(
+          correctStudentHandleAction(
+            { studentId: stuJ1Id, platform: "codeforces", intent: "save", value: "tamper_cf" },
+            deps(actor.viewer) as never,
+          ),
+        ).rejects.toBeInstanceOf(NotFoundError);
+      }
+      // Campus J admin cannot touch campus G either; students are denied outright.
+      await expect(
+        correctStudentHandleAction(
+          { studentId: stuG2Id, platform: "codeforces", intent: "clear", value: null },
+          deps(caJ.viewer) as never,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(
+        correctStudentHandleAction(
+          { studentId: stuG2Id, platform: "codeforces", intent: "save", value: "x_cf" },
+          deps(stuG1.viewer) as never,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      const tampered = await tx
+        .select()
+        .from(schema.externalAccount)
+        .where(eq(schema.externalAccount.handleNormalized, "tamper_cf"));
+      expect(tampered).toHaveLength(0);
+
+      // Own-campus correction and HQ correction are audited as student.update.
+      const corrected = await correctStudentHandleAction(
+        {
+          studentId: stuG2Id,
+          platform: "codeforces",
+          intent: "save",
+          value: "codeforces.com/profile/fixed_cf",
+        },
+        deps(caG.viewer) as never,
+      );
+      expect(corrected).toMatchObject({ status: "linked", after: { handle: "fixed_cf" } });
+      await correctStudentHandleAction(
+        { studentId: stuJ1Id, platform: "gfg", intent: "save", value: "hq_fixed_gfg" },
+        deps(sa.viewer) as never,
+      );
+      const audits = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, "student.update"));
+      const handleAudits = audits.filter(
+        (a) => (a.meta as { source?: string } | null)?.source === "handle_correction",
+      );
+      expect(handleAudits.map((a) => a.entityId).sort()).toEqual([stuG2Id, stuJ1Id].sort());
+      expect(handleAudits.find((a) => a.entityId === stuG2Id)?.after).toEqual({
+        handles: {
+          codeforces: { handle: "fixed_cf", url: "https://codeforces.com/profile/fixed_cf" },
+        },
+      });
+
+      // A self-link cannot name another student: the schema is strict (no studentId field).
+      await expect(
+        linkOwnHandleAction(
+          { platform: "codeforces", input: "own_cf", studentId: stuG2Id },
+          deps(stuG1.viewer) as never,
+        ),
+      ).rejects.toThrow();
+      // stuJ1 claims stuG2's corrected handle → refused, flag raised, audited with the conflict.
+      const conflict = await linkOwnHandleAction(
+        { platform: "codeforces", input: "FIXED_CF" },
+        deps(stuJ1.viewer) as never,
+      );
+      expect(conflict.status).toBe("conflict");
+      assertNoForbiddenKeys(
+        conflict,
+        ["holder", "rollNo", "officialEmail", "phone"],
+        "self-service handle conflict",
+      );
+      const flags = await tx
+        .select()
+        .from(schema.handleConflict)
+        .where(eq(schema.handleConflict.claimantStudentId, stuJ1Id));
+      expect(flags).toHaveLength(1);
+      const linkAudit = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, "handle.link"));
+      expect(linkAudit.at(-1)?.meta).toMatchObject({ status: "conflict", platform: "codeforces" });
+
+      // The holder's campus admin can resolve it; the claimant's identity on campus J stays hidden.
+      const pageG = await loadAdminStudentDetailPage(caG.viewer, stuG2Id, { db: tx });
+      expect(pageG.status === "ok" && pageG.handleConflicts).toEqual([
+        expect.objectContaining({ role: "holder", otherStudent: null }),
+      ]);
+      await resolveHandleConflictAction(
+        { conflictId: flags[0]!.id, studentId: stuG2Id, note: null },
+        deps(caG.viewer) as never,
+      );
+      const pageAfter = await loadAdminStudentDetailPage(caG.viewer, stuG2Id, { db: tx });
+      expect(pageAfter.status === "ok" && pageAfter.handleConflicts).toEqual([]);
+    }));
+
+  it("incomplete-student fixture (10.3): member pages → onboarding, practice and onboarding open, member DAL throws ProfileIncomplete", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { stuG1, stuG3 } = fixtureSet.fixtures;
+      if (!stuG3.viewer.authenticated || !stuG3.viewer.student || !stuG1.viewer.authenticated) {
+        throw new Error("expected authenticated student fixtures");
+      }
+      // stuG3 has every required link but never finished onboarding.
+      await tx
+        .update(schema.studentProfile)
+        .set({ profileCompletedAt: null })
+        .where(eq(schema.studentProfile.studentId, stuG3.studentId!));
+      const incomplete: AuthenticatedViewer = {
+        ...stuG3.viewer,
+        student: { ...stuG3.viewer.student, profileComplete: false },
+      };
+
+      // Routes: the real member gate.
+      for (const [key, expected] of Object.entries(INCOMPLETE_STUDENT_EXPECTATIONS.routes)) {
+        const entry = ROUTE_MANIFEST.find((r) => r.key === key);
+        if (!entry) throw new Error(`unknown route ${key}`);
+        expect(evaluateZoneAccess(incomplete, "app", entry.samplePath), key).toBe(expected);
+      }
+      // Practice and public pages are outside /app: the proxy lets them through and the practice
+      // scope resolves without a profile check (AC-AUTH-05).
+      const practice = proxy(
+        buildRequest(fixtureSet.baseURL, "/practice", { cookie: stuG3.cookie }),
+      );
+      expect(practice.headers.get("x-middleware-next")).toBe("1");
+      await expect(scopeFor(incomplete, "practice", "read", { db: tx })).resolves.toBeTruthy();
+
+      // A member DAL call refuses the incomplete student on the server; a complete student passes.
+      await expect(loadMemberHome(incomplete, tx)).rejects.toBeInstanceOf(ProfileIncompleteError);
+      await expect(scopeFor(incomplete, "directory", "read", { db: tx })).rejects.toBeInstanceOf(
+        ProfileIncompleteError,
+      );
+      const home = await loadMemberHome(stuG1.viewer, tx);
+      expect(home.campusLabel.length).toBeGreaterThan(0);
+
+      // Actions: onboarding and handles stay available, admin capabilities stay denied.
+      for (const [key, expected] of Object.entries(INCOMPLETE_STUDENT_EXPECTATIONS.actions)) {
+        const probe = ACTION_PROBES[key];
+        if (!probe) throw new Error(`no probe for ${key}`);
+        const actual = await runActionProbe(
+          tx,
+          fixtureSet,
+          incomplete,
+          probe,
+          `${key} (incomplete)`,
+        );
+        expect(actual, key).toBe(expected);
+      }
+
+      // Finishing onboarding set profile_completed_at and was audited.
+      const [profile] = await tx
+        .select({ at: schema.studentProfile.profileCompletedAt })
+        .from(schema.studentProfile)
+        .where(eq(schema.studentProfile.studentId, stuG3.studentId!));
+      expect(profile?.at).toBeInstanceOf(Date);
+      const completed = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, "profile.complete"));
+      expect(completed.some((a) => a.entityId === stuG3.studentId)).toBe(true);
     }));
 });

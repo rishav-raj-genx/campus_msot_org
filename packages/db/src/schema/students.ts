@@ -168,7 +168,7 @@ export const fieldVisibilityOverride = pgTable(
     unique("field_visibility_override_student_field_key").on(t.studentId, t.fieldKey),
     check(
       "field_visibility_override_field_key_format_check",
-      sql`${t.fieldKey} ~ '^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)*$'`,
+      sql`${t.fieldKey} ~ '^[a-z][a-zA-Z0-9_]*(\\.[a-z][a-zA-Z0-9_]*)*$'`,
     ),
   ],
 );

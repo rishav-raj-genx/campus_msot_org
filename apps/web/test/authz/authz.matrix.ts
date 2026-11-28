@@ -6,7 +6,16 @@
 import type { Audience, Module } from "@campus-msot/core/authz";
 import type { AuthzFixtureId } from "@campus-msot/core/authz/testing";
 
-export type MatrixOutcome = "allow" | "deny" | "404" | "redirect_login" | "redirect_practice";
+export type MatrixOutcome =
+  | "allow"
+  | "deny"
+  | "404"
+  | "redirect_login"
+  | "redirect_practice"
+  /** Member gate (Phase 10.3): incomplete profile → `/app/onboarding`. */
+  | "redirect_onboarding"
+  /** Member gate: a complete profile opening `/app/onboarding` → `/app`. */
+  | "redirect_member_home";
 
 export interface AuthzMatrixRow {
   readonly key: string;
@@ -80,6 +89,16 @@ const STUDENT_ADMIN_AND_HQ_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutco
   presG: "allow",
   caJ: "allow",
   sa: "allow",
+};
+
+/** Own-handle actions (Phase 10.2): any active student, including a President/VP with a student record. */
+const OWN_HANDLE_OUTCOMES: Readonly<Record<AuthzFixtureId, MatrixOutcome>> = {
+  ...outcomesForAll("deny"),
+  stuG1: "allow",
+  stuG2: "allow",
+  stuG3: "allow",
+  stuJ1: "allow",
+  presG: "allow",
 };
 
 export const STUDENT_MANAGEMENT_ACTION_KEYS = [
@@ -167,6 +186,63 @@ const ME_API_AUTHENTICATED_FORBIDDEN_KEYS: readonly string[] = [
 ];
 
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
+  ...[
+    "github.verify_start",
+    "external_account.verify",
+    "external_account.unlink",
+    "github.resync",
+  ].map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "profile" as const,
+    outcomes: OWN_HANDLE_OUTCOMES,
+  })),
+  { key: "api.github.callback", kind: "route", module: "profile", outcomes: OWN_HANDLE_OUTCOMES },
+  {
+    key: "pr.disqualify",
+    kind: "action",
+    module: "open_source",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  },
+  {
+    key: "oss.policy_activate",
+    kind: "action",
+    module: "open_source",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  ...["route.app.oss", "route.app.oss_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "open_source" as const,
+    outcomes: { ...OWN_HANDLE_OUTCOMES, anon: "redirect_login" as const },
+  })),
+  ...["route.admin.oss", "route.admin.oss_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "open_source" as const,
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  })),
+  ...["route.hq.oss", "route.hq.oss_detail", "route.hq.oss_policy"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "open_source" as const,
+    outcomes: HQ_ROUTE_OUTCOMES,
+  })),
+
+  {
+    key: "codeforces.resync_own",
+    kind: "action",
+    module: "profile",
+    outcomes: OWN_HANDLE_OUTCOMES,
+  },
+  {
+    key: "codeforces.resync_student",
+    kind: "action",
+    module: "students",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  },
+  { key: "route.hq.jobs", kind: "route", module: "integrations", outcomes: HQ_ROUTE_OUTCOMES },
+  { key: "jobs.retry", kind: "action", module: "integrations", outcomes: HQ_ACTION_OUTCOMES },
   // ── Public informational routes ────────────────────────────────────────────────────────────────
   { key: "route.public.home", kind: "route", module: "public", outcomes: PUBLIC_ALLOW_ALL },
   {
@@ -266,6 +342,41 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
       caJ: "deny",
       sa: "deny",
     },
+  },
+  {
+    key: "route.app.profile",
+    kind: "route",
+    module: "profile",
+    outcomes: {
+      anon: "redirect_login",
+      stuG1: "allow",
+      stuG2: "allow",
+      stuG3: "allow",
+      stuJ1: "allow",
+      caG: "deny",
+      presG: "allow",
+      caJ: "deny",
+      sa: "deny",
+    },
+  },
+  { key: "profile.save", kind: "action", module: "profile", outcomes: OWN_HANDLE_OUTCOMES },
+  {
+    key: "route.app.onboarding",
+    kind: "route",
+    module: "profile",
+    outcomes: {
+      anon: "redirect_login",
+      stuG1: "redirect_member_home",
+      stuG2: "redirect_member_home",
+      stuG3: "redirect_member_home",
+      stuJ1: "redirect_member_home",
+      caG: "deny",
+      presG: "redirect_member_home",
+      caJ: "deny",
+      sa: "deny",
+    },
+    notes:
+      "Fixture students are complete, so onboarding sends them to /app; incomplete students: INCOMPLETE_STUDENT_EXPECTATIONS.",
   },
   {
     key: "route.app.settings",
@@ -440,6 +551,41 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     },
   },
   {
+    key: "route.admin.students_import",
+    kind: "route",
+    module: "imports",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+    notes: "Own campus implicit (from the grant).",
+  },
+  {
+    key: "route.admin.import_job",
+    kind: "route",
+    module: "imports",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+    notes: "Own campus jobs only; another campus's job id returns 404.",
+  },
+  {
+    key: "route.hq.students_import",
+    kind: "route",
+    module: "imports",
+    outcomes: HQ_ROUTE_OUTCOMES,
+    notes: "HQ chooses the target campus.",
+  },
+  {
+    key: "route.hq.import_job",
+    kind: "route",
+    module: "imports",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "api.imports.report",
+    kind: "route",
+    module: "imports",
+    outcomes: { ...STUDENT_ADMIN_AND_HQ_OUTCOMES, caJ: "404" },
+    notes:
+      "Report of a campus-G job: campus G admins and HQ download it; campus J admin gets 404; students 403; anonymous 401.",
+  },
+  {
     key: "api.exports.csv",
     kind: "route",
     module: "exports",
@@ -558,7 +704,73 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     outcomes: HQ_ACTION_OUTCOMES,
     notes: "HQ-only cross-campus transfer; Campus Admins denied (403).",
   },
+
+  // ── Phase 9 student CSV import Server Actions ───────────────────────────────────────────────────
+  ...(["import.dry_run", "import.apply", "import.activation_send"] as const).map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "imports" as const,
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+    notes:
+      "Campus admins on their own campus (probe targets it), HQ on a chosen campus; students and anonymous denied. Another campus's job → 404 (tested separately).",
+  })),
+
+  // ── Phase 10.2 platform handles ─────────────────────────────────────────────────────────────────
+  ...(["handle.link", "handle.unlink"] as const).map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "handles" as const,
+    outcomes: OWN_HANDLE_OUTCOMES,
+    notes:
+      "Own record only (from the session); staff without a student record and HQ are denied (handle-probes.ts).",
+  })),
+  ...(["student.handle_correct", "handle.conflict_resolve"] as const).map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "handles" as const,
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+    notes:
+      "Campus admins on their own campus, HQ on any; students denied. Another campus's student → 404 (tested separately).",
+  })),
+
+  // ── Phase 10.3 onboarding wizard (own profile; allowed while incomplete) ──────────────────────
+  ...(["onboarding.save_required", "onboarding.save_optional", "onboarding.finish"] as const).map(
+    (key) => ({
+      key,
+      kind: "action" as const,
+      module: "profile" as const,
+      outcomes: OWN_HANDLE_OUTCOMES,
+      notes:
+        "Own record only (from the session). Staff without a student record and HQ are denied (onboarding-probes.ts).",
+    }),
+  ),
 ] as const;
+
+/**
+ * Incomplete-student fixture (Phase 10.3, AC-AUTH-05): `stuG3` with `profile_completed_at` cleared.
+ * Every member page except onboarding and settings redirects to onboarding; onboarding, settings,
+ * handle and practice/public access keep working; gated member capabilities are refused.
+ */
+export const INCOMPLETE_STUDENT_EXPECTATIONS: {
+  readonly routes: Readonly<Record<string, MatrixOutcome>>;
+  readonly actions: Readonly<Record<string, MatrixOutcome>>;
+} = {
+  routes: {
+    "route.zone.app": "redirect_onboarding",
+    "route.app.onboarding": "allow",
+    "route.app.profile": "redirect_onboarding",
+    "route.app.settings": "allow",
+  },
+  actions: {
+    "onboarding.save_required": "allow",
+    "onboarding.save_optional": "allow",
+    "onboarding.finish": "allow",
+    "profile.save": "allow",
+    "handle.link": "allow",
+    "handle.unlink": "allow",
+    "student.update": "deny",
+  },
+};
 
 export interface MatrixCoverageCheckInput {
   readonly registeredActionKeys: readonly string[];

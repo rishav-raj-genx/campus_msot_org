@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@11.24.0",
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "bootstrap:super-admin": "pnpm -F @campus-msot/core bootstrap:super-admin",
@@ -30,6 +30,7 @@
     "@campus-msot/config": "workspace:*",
     "@campus-msot/core": "workspace:*",
     "@campus-msot/db": "workspace:*",
+    "@campus-msot/integrations": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@types/node": "^24.19.4",
     "drizzle-orm": "^0.45.4",

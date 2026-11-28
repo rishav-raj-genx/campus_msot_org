@@ -4,7 +4,9 @@
 // the Next.js bundle cannot include); scripts and tests import it from "@campus-msot/db/migrate".
 export { closeDb, createDb, createPool, getDb, schema } from "./client";
 export type { Database, Executor, PoolOptions } from "./client";
+export type { OssPolicyRules, PrDisqualifyReason } from "./schema/github";
 export { newId } from "./id";
+export { JOBS_SCHEMA, JOB_QUEUES, JOB_RETRY_POLICY } from "./job-config";
 export {
   assertLocalDisposableDatabase,
   describeDatabaseUrl,

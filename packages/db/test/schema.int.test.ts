@@ -675,23 +675,38 @@ describe("plan.md §9.1 conventions", () => {
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
     // Phase 2 core tables plus the Phase 4 identity and rate-limit tables (user, session, account,
-    // verification, two_factor, role_assignment, activation_token, rate_limit_bucket). Later
-    // phases add theirs here.
+    // verification, two_factor, role_assignment, activation_token, rate_limit_bucket), the Phase 9
+    // import tables and the Phase 10 handle_conflict flag table. Later phases add theirs here.
     expect(rows.map((r) => r.t)).toEqual([
       "academic_session",
       "account",
       "activation_token",
+      "adapter_health",
       "allowed_email_domain",
       "audit_log",
       "batch",
       "batch_session_year",
       "campus",
+      "codeforces_cursor",
+
+      "coding_metrics_current",
+      "coding_metrics_history",
       "enrolment",
       "external_account",
       "field_visibility_override",
+      "gh_owner",
+      "gh_pull_request",
+      "gh_repository",
+      "github_activity_current",
+      "github_oauth_state",
+      "handle_conflict",
       "import_job",
       "import_job_row",
+      "oss_metrics_current",
+      "oss_policy_version",
+      "platform_sync_state",
       "program",
+      "provider_request_clock",
       "rate_limit_bucket",
       "role_assignment",
       "section",
@@ -702,6 +717,7 @@ describe("plan.md §9.1 conventions", () => {
       "two_factor",
       "user",
       "verification",
+      "worker_heartbeat",
     ]);
   });
 

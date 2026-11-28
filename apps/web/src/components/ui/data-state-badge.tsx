@@ -1,43 +1,32 @@
 "use client";
 
+import {
+  DATA_STATE_UI,
+  DATA_STATES,
+  dataStateLabel,
+  type DataState,
+  type DataStateSeverity,
+} from "@campus-msot/integrations";
+
 import { LockIcon, MinusCircleIcon } from "./icons";
 import { StatusChip, type StatusTone } from "./status-chip";
 import { Tooltip } from "./tooltip";
 
 import { formatAbsolute, formatRelative, formatShortDate } from "@/lib/format-time";
 
-/** Data states for platform-derived values (plan.md §12.6). */
-export const DATA_STATES = [
-  "not_linked",
-  "pending_first_sync",
-  "ok",
-  "stale",
-  "fetch_failed",
-  "not_found",
-  "private",
-  "not_available",
-  "manual_pending",
-  "manual_verified",
-] as const;
-export type DataState = (typeof DATA_STATES)[number];
+/** Data states and their words/rules come from one shared mapping (plan.md §12.6, Prompt 11.3). */
+export { DATA_STATES, type DataState };
 
-const TONE: Record<DataState, StatusTone> = {
-  not_linked: "state-not-linked",
-  pending_first_sync: "state-pending",
+/** Visual tone per shared severity. */
+const TONE: Record<DataStateSeverity, StatusTone> = {
+  neutral: "state-not-linked",
+  pending: "state-pending",
   ok: "state-ok",
-  stale: "state-stale",
-  fetch_failed: "state-failed",
-  not_found: "state-failed",
-  private: "state-not-linked",
-  not_available: "state-not-linked",
-  manual_pending: "state-pending",
-  manual_verified: "state-ok",
+  warning: "state-stale",
+  error: "state-failed",
 };
 
-const ICON_OVERRIDE: Partial<Record<DataState, typeof LockIcon>> = {
-  private: LockIcon,
-  not_available: MinusCircleIcon,
-};
+const ICONS = { lock: LockIcon, minus: MinusCircleIcon } as const;
 
 export interface DataStateBadgeProps {
   state: DataState;
@@ -59,28 +48,8 @@ function label(
   at: Date | string | null | undefined,
   now: Date | undefined,
 ): string {
-  switch (state) {
-    case "not_linked":
-      return "Not linked";
-    case "pending_first_sync":
-      return "Syncing…";
-    case "ok":
-      return at ? `Updated ${formatRelative(at, now)}` : "Up to date";
-    case "stale":
-      return at ? `Stale: updated ${formatRelative(at, now)}` : "Stale";
-    case "fetch_failed":
-      return "Couldn't refresh";
-    case "not_found":
-      return "Profile not found: check your handle";
-    case "private":
-      return "Private on platform";
-    case "not_available":
-      return "Not available";
-    case "manual_pending":
-      return "Self-reported · pending";
-    case "manual_verified":
-      return at ? `Verified by campus team on ${formatShortDate(at)}` : "Verified by campus team";
-  }
+  if (!at) return dataStateLabel(state);
+  return dataStateLabel(state, { relative: formatRelative(at, now), date: formatShortDate(at) });
 }
 
 function tooltipText(state: DataState, at: Date | string | null | undefined, reason?: string) {
@@ -107,7 +76,12 @@ export function DataStateBadge({
   const text = label(state, at, now);
   const details = tooltipText(state, at, reason);
   const chip = (
-    <StatusChip tone={TONE[state]} icon={ICON_OVERRIDE[state]} size={size} className={className}>
+    <StatusChip
+      tone={TONE[DATA_STATE_UI[state].severity]}
+      icon={DATA_STATE_UI[state].icon ? ICONS[DATA_STATE_UI[state].icon] : undefined}
+      size={size}
+      className={className}
+    >
       {/* Relative time depends on the clock, so server and client text may differ by a minute. */}
       <span suppressHydrationWarning>{text}</span>
       {details ? <span className="sr-only"> ({details})</span> : null}
