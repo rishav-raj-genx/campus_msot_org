@@ -91,7 +91,14 @@ test.describe("Student management CRUD, lifecycle, detail & HQ transfer (Prompt 
 
       // Phase 12 adds the Open Source record tab.
       const tabNames = await page.getByRole("tab").allTextContents();
-      expect(tabNames).toEqual(["Profile & Roster", "Activity", "Open Source"]);
+      expect(tabNames).toEqual([
+        "Profile & Roster",
+        "Activity",
+        "Open Source",
+        "Work",
+        "Achievements",
+        "Certificates",
+      ]);
       expect(await seriousAxeViolations(page)).toEqual([]);
       const detailOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

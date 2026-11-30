@@ -1,6 +1,7 @@
 import { loadServerEnv } from "@campus-msot/config/env";
 import {
   importActivationJob,
+  notificationEmailJob,
   registerJob,
   startJobWorker,
   type WorkerRuntime,
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
     logger: log,
     register: async (boss) => {
       await registerJob(boss, importActivationJob, { db, logger: log });
+      await registerJob(boss, notificationEmailJob, { db, logger: log });
       await registerJob(boss, staleSweepJob, { db, logger: log });
       await registerJob(boss, codeforces.batch, { db, logger: log });
       await registerJob(boss, codeforces.detail, { db, logger: log });
@@ -68,6 +70,7 @@ async function main(): Promise<void> {
       workerId: runtime.id,
       queues: [
         "email.send",
+        "email.notification",
         "sync.stale_sweep",
         "sync.codeforces.batch",
         "sync.codeforces.detail",

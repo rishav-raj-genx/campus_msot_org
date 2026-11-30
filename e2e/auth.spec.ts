@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 
@@ -175,9 +175,9 @@ async function provisionTestUser(email: string, password: string) {
   });
 
   // Clear local IP bucket before the test so repeated local `pnpm e2e` runs stay under 30/15m.
+  const clientIp = `198.51.100.${randomInt(1, 254)}`;
   const keys = [
-    hashRateLimitKey("login-ip", "local", secret),
-    hashRateLimitKey("login-ip", "127.0.0.1", secret),
+    hashRateLimitKey("login-ip", clientIp, secret),
     hashRateLimitKey("login-email", email.toLowerCase(), secret),
     hashRateLimitKey("reset-email", email.toLowerCase(), secret),
   ];
@@ -186,6 +186,7 @@ async function provisionTestUser(email: string, password: string) {
   return {
     userId: user.id,
     email: user.email,
+    clientIp,
     async cleanup() {
       try {
         await db.delete(schema.verification).where(eq(schema.verification.value, user.id));
@@ -224,6 +225,7 @@ test.describe("authentication flows", () => {
     const fixture = await provisionTestUser(email, INITIAL_PASSWORD);
 
     try {
+      await page.setExtraHTTPHeaders({ "x-forwarded-for": fixture.clientIp });
       await page.goto("/login?next=%2Fforgot-password");
       await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
 
@@ -281,6 +283,7 @@ test.describe("authentication flows", () => {
     const fixture = await provisionTestUser(email, INITIAL_PASSWORD);
 
     try {
+      await page.setExtraHTTPHeaders({ "x-forwarded-for": fixture.clientIp });
       await page.goto("/login?next=https%3A%2F%2Fevil.example%2Fphish");
       await page.getByLabel(/Email/).fill(email);
       await page.getByLabel(/Password/).fill(INITIAL_PASSWORD);
@@ -302,10 +305,12 @@ test.describe("authentication flows", () => {
     const fixture = await provisionTestUser(email, INITIAL_PASSWORD);
     const otherContext = await browser.newContext({
       ...(testInfo.project.use.baseURL ? { baseURL: testInfo.project.use.baseURL } : {}),
+      extraHTTPHeaders: { "x-forwarded-for": fixture.clientIp },
     });
     const otherPage = await otherContext.newPage();
 
     try {
+      await page.setExtraHTTPHeaders({ "x-forwarded-for": fixture.clientIp });
       // Sign in on a second browser context first to represent an existing session elsewhere.
       // `next=/about` keeps the session on a public page; `/` then shows "Signed in as".
       await otherPage.goto("/login?next=%2Fabout");
@@ -390,17 +395,18 @@ test.describe("authentication flows", () => {
     page,
   }, testInfo) => {
     const email = `e2e-super-${testInfo.project.name}-${randomUUID().slice(0, 8)}@admin.mirai.test`;
+    const clientIp = `198.51.100.${randomInt(1, 254)}`;
     const { db, pool, secret } = openLocalDevDb({ owner: true });
     let userId: string | undefined;
 
     const bucketKeys = [
-      hashRateLimitKey("login-ip", "local", secret),
-      hashRateLimitKey("login-ip", "127.0.0.1", secret),
+      hashRateLimitKey("login-ip", clientIp, secret),
       hashRateLimitKey("login-email", email.toLowerCase(), secret),
     ];
     await db.delete(schema.rateLimitBucket).where(inArray(schema.rateLimitBucket.key, bucketKeys));
 
     try {
+      await page.setExtraHTTPHeaders({ "x-forwarded-for": clientIp });
       const { stdout } = await execFileAsync("pnpm", [
         "bootstrap:super-admin",
         "--email",

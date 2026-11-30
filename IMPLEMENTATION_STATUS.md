@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                                                          |
-| ------------------ | -------------------------------------------------------------------------------------------------------- |
-| **Overall status** | **Phases 1–12 PASS.** GitHub ownership, live sync and Open Source Tracker final acceptance are verified. |
-| **Last updated**   | 2026-11-28 (Phase 12, Prompt 12.6 implementation and final audit)                                        |
-| **How to proceed** | Start Phase 13 in a fresh chat using its Phase Kickoff prompt. See `PHASE_HANDOFF.md`.                   |
+|                    |                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| **Overall status** | **Phases 1–13 PASS.**                                                                |
+| **Last updated**   | 2026-11-29 (Phase 13 final audit)                                                    |
+| **How to proceed** | Start Phase 14 in a new chat using its Phase Kickoff prompt. See `PHASE_HANDOFF.md`. |
 
 ## Phase list
 
@@ -22,7 +22,7 @@
 | 10  | Onboarding gate and profile editing                        | **PASS**    | M    |
 | 11  | Integration framework, worker and Codeforces               | **PASS**    | M    |
 | 12  | GitHub integration and Open Source Tracker                 | **PASS**    | L    |
-| 13  | Work items, verification queue and notifications           | NOT STARTED | L    |
+| 13  | Work items, verification queue and notifications           | **PASS**    | L    |
 | 14  | Manual platform stats and programming leaderboards         | NOT STARTED | M    |
 | 15  | Academic records and assessment scores                     | NOT STARTED | L    |
 | 16  | Readiness engine, configuration and ranks                  | NOT STARTED | L    |
@@ -43,6 +43,20 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 13: Work items, verification queue and notifications (PASS, 2026-11-29)
+
+**Prompts 13.1–13.5 PASS.** Prompt 13.1 reverified Phase 12; the clean baseline was `main` at `3b89bf0`. The final audit repaired browser test isolation and verified every P13-AC criterion.
+
+Delivered all eight §9.6 tables in additive migration 0019, required URL/field constraints and queue indexes, reviewer-not-owner/current-version and subtype triggers, and campus propagation on student transfer. `@campus-msot/core/work` exposes a pure state machine, strict input schemas, seven audited mutation actions and a scoped projected reader. Student locks serialize limits, reviews and corrections. Original verified work remains current until correction approval; replacement uses `archived_at`, while non-verified deletion uses `deleted_at`. Pending/rejected work and private notes are excluded from peer projections; self projections never include private notes. Limits are 20 projects / 50 achievements / 50 certificates.
+
+13.2 validation on 2026-11-29: format, lint, strict types, web/worker builds and DB reset/migrate/DEMO seed passed. Full suite: **85 files / 1,048 tests passed** (82 new tests); standalone AUTHZ **13/13 passed** with all seven work actions executed across nine actors. Both logical transition and SQL constraint gates pass, including correction outcomes, audit rollback and concurrent create/review/correction races. The existing schema-inventory test now includes the eight authorized tables. No UI changed in 13.2; its E2E gate was deferred to 13.3, now completed below.
+
+DB-CHECKS used the supported disposable `--test` target, then reset/migrated that test DB again before fixture-based tests. The local development DB was migrated without reset and retains the real GitHub OAuth verification. No dependencies, commit, push, deployment or non-local DB operation. Migration rollback means retaining additive tables/history and using a reviewed forward repair; do not drop populated work tables.
+
+13.3 implements My Work list/new/detail routes, six links-only forms, grouped counts and kind filters, student review history, edit/resubmit, withdraw, non-verified soft deletion, correction versions and responsive loading/error/empty states. Added atomic create-and-submit and own-scope listing. G1 work tests 82/82; final full suite **86 files / 1,053 tests passed**, standalone AUTHZ **14/14**, format/lint/types/web+worker build and guarded test DB reset/migrate/seed pass. Full E2E: **110 passed / two existing mobile gallery skips** (6.9 minutes). Both My Work viewports pass AC-PROF-02/03 and actual peer/deleted HTTP 404 checks; no Phase 13 tests skipped. Dropdown preservation and pre-stream ownership checks were fixed during verification. Screenshots inspected; axe/overflow checks pass. No work-test fixture users remain; the development DB and real OAuth verification are preserved. [13.3 report](docs/reports/phase-13-prompt-13.3.md).
+
+13.4 adds scoped admin/HQ queues, the pluggable QueueItemKind registry, kind controls and review history, atomic decision notifications and worker email, member bell/list/read action, console student tabs and verification CSV. Migration 0020 adds notification recipient indexes and deduplication/delivery markers. OQ-13 remains pending but non-blocking; `review.mentorRubric` defaults to “Draft rubric, pending HQ approval”. Final validation: guarded DB-CHECKS and schema-drift check passed; CHECKS passed **88 files / 1,058 tests**; AUTHZ **14/14**; E2E **110 passed / 2 established mobile gallery skips** (7.2 minutes). Both correction outcomes, all requested denials, private-note isolation, links-only forms, empty states, 390 px layout and no-scope scans pass. Browser test fixtures now use isolated test IPs so the authentication rate limit cannot leak between interrupted local runs. No impact preview, manual statistics, uploads, dependency, commit or deployment was added. [13.4 report](docs/reports/phase-13-prompt-13.4.md), [13.5 audit](docs/reports/phase-13-prompt-13.5.md). [Schema report and API/recovery details](docs/reports/phase-13-prompt-13.2.md).
 
 ### Phase 12: GitHub integration and Open Source Tracker (PASS, 2026-11-28)
 

@@ -23,3 +23,4 @@ export {
   type JobDefinition,
   type WorkerRuntime,
 } from "./worker";
+export { notificationEmailJob, sendNotificationJob } from "./notification";

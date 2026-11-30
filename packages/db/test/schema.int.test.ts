@@ -659,14 +659,15 @@ describe("plan.md §9.1 conventions", () => {
     expect(rows.filter((r) => !r.indexed).map((r) => r.table_name)).toEqual([]);
   });
 
-  it("campus_id is NOT NULL on campus-owned tables (batch, student)", async () => {
+  it("campus_id is NOT NULL on campus-owned tables (batch, student, work_item)", async () => {
     const { rows } = await testOwnerPool().query<{ table_name: string; is_nullable: string }>(`
       SELECT table_name, is_nullable FROM information_schema.columns
        WHERE table_schema = 'public' AND column_name = 'campus_id'
-         AND table_name IN ('batch', 'student') ORDER BY 1`);
+         AND table_name IN ('batch', 'student', 'work_item') ORDER BY 1`);
     expect(rows).toEqual([
       { table_name: "batch", is_nullable: "NO" },
       { table_name: "student", is_nullable: "NO" },
+      { table_name: "work_item", is_nullable: "NO" },
     ]);
   });
 
@@ -674,12 +675,11 @@ describe("plan.md §9.1 conventions", () => {
     const { rows } = await testOwnerPool().query<{ t: string }>(
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
-    // Phase 2 core tables plus the Phase 4 identity and rate-limit tables (user, session, account,
-    // verification, two_factor, role_assignment, activation_token, rate_limit_bucket), the Phase 9
-    // import tables and the Phase 10 handle_conflict flag table. Later phases add theirs here.
+    // Tables delivered through Phase 13.2. Notifications arrive in 13.4.
     expect(rows.map((r) => r.t)).toEqual([
       "academic_session",
       "account",
+      "achievement",
       "activation_token",
       "adapter_health",
       "allowed_email_domain",
@@ -687,6 +687,7 @@ describe("plan.md §9.1 conventions", () => {
       "batch",
       "batch_session_year",
       "campus",
+      "certificate",
       "codeforces_cursor",
 
       "coding_metrics_current",
@@ -699,13 +700,18 @@ describe("plan.md §9.1 conventions", () => {
       "gh_repository",
       "github_activity_current",
       "github_oauth_state",
+      "hackathon_entry",
       "handle_conflict",
       "import_job",
       "import_job_row",
+      "notification",
+      "oss_evidence",
       "oss_metrics_current",
       "oss_policy_version",
+      "oss_program",
       "platform_sync_state",
       "program",
+      "project",
       "provider_request_clock",
       "rate_limit_bucket",
       "role_assignment",
@@ -717,6 +723,8 @@ describe("plan.md §9.1 conventions", () => {
       "two_factor",
       "user",
       "verification",
+      "work_item",
+      "work_review",
       "worker_heartbeat",
     ]);
   });

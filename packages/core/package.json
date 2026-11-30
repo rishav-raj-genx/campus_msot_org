@@ -24,7 +24,10 @@
     "./jobs": "./src/jobs/index.ts",
     "./sync": "./src/sync/index.ts",
     "./github": "./src/github/index.ts",
-    "./oss": "./src/oss/index.ts"
+    "./oss": "./src/oss/index.ts",
+    "./work": "./src/work/index.ts",
+    "./notifications": "./src/notifications/index.ts",
+    "./verification": "./src/verification/index.ts"
   },
   "scripts": {
     "bootstrap:super-admin": "tsx --env-file-if-exists=../../.env scripts/bootstrap-super-admin.ts",

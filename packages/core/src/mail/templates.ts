@@ -4,6 +4,22 @@ export interface MailTemplateContent {
   html: string;
 }
 
+export function notificationTemplate(input: {
+  title: string;
+  message: string;
+  url: string;
+}): MailTemplateContent {
+  const subject = input.title.slice(0, 180);
+  return {
+    subject,
+    text: `${input.title}\n\n${input.message}\n\nView submission: ${input.url}\n\nCampus MSOT`,
+    html: wrapHtmlEmail(
+      subject,
+      `<h1>${escapeHtml(input.title)}</h1><p style="white-space:pre-wrap">${escapeHtml(input.message)}</p><p><a href="${escapeHtml(input.url)}">View submission</a></p>`,
+    ),
+  };
+}
+
 export interface PasswordResetTemplateInput {
   recipientName?: string | null;
   resetUrl: string;

@@ -9,3 +9,5 @@ export * from "./platforms";
 export * from "./metrics";
 export * from "./github";
 export * from "./operations";
+export * from "./work";
+export * from "./notifications";

@@ -100,7 +100,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
     id: "verification",
     label: "Verification",
     href: "/admin/verification",
-    status: "planned",
+    status: "live",
     deliveredBy: "Phase 13",
   },
   {
@@ -121,6 +121,13 @@ export const ADMIN_NAV: readonly NavItem[] = [
 ];
 
 export const HQ_NAV: readonly NavItem[] = [
+  {
+    id: "verification",
+    label: "Verification",
+    href: "/hq/verification",
+    status: "live",
+    deliveredBy: "Phase 13",
+  },
   {
     id: "open-source",
     label: "Open Source",

@@ -68,6 +68,7 @@ export function StudentDetailViewShell({
   initialTab,
   savedKey,
   openSourcePanel,
+  workPanels,
 }: {
   readonly mode: "admin" | "hq";
   readonly audience: Audience;
@@ -81,6 +82,7 @@ export function StudentDetailViewShell({
   readonly initialTab: StudentDetailTab;
   readonly savedKey?: string;
   readonly openSourcePanel?: ReactNode;
+  readonly workPanels?: { work: ReactNode; achievements: ReactNode; certificates: ReactNode };
 }) {
   const statusMeta = STATUS_META[detail.student.status];
   const canEditPhone = audience === "campus_admin_staff" || audience === "super_admin";
@@ -364,6 +366,7 @@ export function StudentDetailViewShell({
         profilePanel={profilePanel}
         activityPanel={activityPanel}
         openSourcePanel={openSourcePanel}
+        workPanels={workPanels}
       />
     </div>
   );

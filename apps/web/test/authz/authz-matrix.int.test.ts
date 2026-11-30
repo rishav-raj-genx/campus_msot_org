@@ -47,6 +47,7 @@ import {
   type AuthzFixtureSet,
 } from "@campus-msot/core/authz/testing";
 import { getPublicCampusBySlug, getStudentById, listStudents } from "@campus-msot/core/dal";
+import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
 import {
   AUTHZ_MATRIX,
@@ -75,6 +76,7 @@ import {
 import { JOB_ACTION_PROBES } from "./jobs-probes";
 import { ONBOARDING_ACTION_PROBES } from "./onboarding-probes";
 import { STUDENT_ACTION_PROBES } from "./student-probes";
+import { WORK_ACTION_PROBES } from "./work-probes";
 
 import { GET as getHealth } from "@/app/api/health/route";
 import { requestActivationAction, verifyActivationAction } from "@/lib/activation-actions";
@@ -127,11 +129,13 @@ import {
   loadHqStudentDetailPage,
   loadHqStudentsPage,
 } from "@/lib/students-list";
+import { loadOwnWork, loadOwnWorkItem } from "@/lib/work-page";
 import "@/lib/auth-actions";
 import "@/app/api/v1/me/route";
 import { proxy } from "@/proxy";
 
 const ACTION_PROBES: Readonly<Record<string, Probe>> = {
+  ...WORK_ACTION_PROBES,
   ...CODEFORCES_ACTION_PROBES,
   ...GITHUB_ACTION_PROBES,
   ...HQ_ACTION_PROBES,
@@ -445,6 +449,53 @@ async function assertRouteExecution(
 }
 
 describe("Authorization Matrix Harness (Prompt 5.5)", () => {
+  it("My Work loaders hide peer submissions and private review fields from every student", () =>
+    withAuthzRollback(async (tx) => {
+      const { fixtures } = await seedAuthzFixtures(tx);
+      const owner = fixtures.stuG1.viewer;
+      if (!owner.authenticated) throw new Error("Expected owner");
+      const item = await createWorkDraftAction(
+        {
+          kind: "oss_evidence",
+          title: "DEMO private contribution",
+          details: { forge: "github", prUrl: "https://github.com/demo/repo/pull/1" },
+        },
+        { db: tx, getViewer: () => Promise.resolve(owner) },
+      );
+      expect((await loadOwnWork(owner, tx)).map((row) => row.id)).toEqual([item.id]);
+      expect((await loadOwnWorkItem(owner, item.id, tx)).item.id).toBe(item.id);
+      for (const actor of [fixtures.stuG2, fixtures.stuJ1, fixtures.presG]) {
+        if (!actor.viewer.authenticated) throw new Error("Expected student");
+        expect(await loadOwnWork(actor.viewer, tx)).toEqual([]);
+        await expect(loadOwnWorkItem(actor.viewer, item.id, tx)).rejects.toBeInstanceOf(
+          NotFoundError,
+        );
+      }
+      await expect(loadOwnWorkItem(owner, "not-a-uuid", tx)).rejects.toBeInstanceOf(NotFoundError);
+      const submitted = await submitWorkAction(
+        { id: item.id, version: item.version },
+        { db: tx, getViewer: () => Promise.resolve(owner) },
+      );
+      await reviewWorkAction(
+        {
+          id: item.id,
+          version: submitted.version,
+          decision: "rejected",
+          studentReason: "DEMO visible reason",
+          privateNote: "DEMO PRIVATE MATRIX",
+        },
+        { db: tx, getViewer: () => Promise.resolve(fixtures.caG.viewer) },
+      );
+      const projection = await loadOwnWorkItem(owner, item.id, tx);
+      const privacyRow = AUTHZ_MATRIX.find((row) => row.key === "work.review");
+      assertNoForbiddenKeys(
+        projection,
+        privacyRow?.forbiddenKeys?.self,
+        "PRIV-04 actual student review projection",
+      );
+      expect(projection.reviews[0]?.reason).toBe("DEMO visible reason");
+      expect(JSON.stringify(projection)).not.toContain("DEMO PRIVATE MATRIX");
+    }));
   it("requires a matrix row for every registered action and every route manifest entry", () => {
     const actionKeys = getRegisteredActions().map((entry) => entry.key);
     const routeKeys = getRouteManifestKeys();

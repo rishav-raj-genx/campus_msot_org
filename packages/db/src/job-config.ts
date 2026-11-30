@@ -13,6 +13,7 @@ export const JOB_RETRY_POLICY = {
  */
 export const JOB_QUEUES = [
   "email.send",
+  "email.notification",
   "sync.stale_sweep",
   "sync.codeforces.batch",
   "sync.codeforces.detail",

@@ -1,5 +1,8 @@
 import Link from "next/link";
 
+import { scopeFor } from "@campus-msot/core/authz";
+import { getUnreadNotificationCount } from "@campus-msot/core/notifications";
+
 import type { ReactNode } from "react";
 
 import { PublicShellLayout } from "@/components/shells/public-shell-layout";
@@ -28,5 +31,12 @@ export default async function MemberZoneLayout({ children }: Readonly<{ children
     );
   }
 
-  return <MemberShellLayout viewerEmail={access.data.viewer.email}>{children}</MemberShellLayout>;
+  const unread = await getUnreadNotificationCount(
+    await scopeFor(access.data.viewer, "profile", "read"),
+  );
+  return (
+    <MemberShellLayout viewerEmail={access.data.viewer.email} unreadNotifications={unread}>
+      {children}
+    </MemberShellLayout>
+  );
 }

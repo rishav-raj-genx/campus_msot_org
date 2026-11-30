@@ -3,14 +3,16 @@ import { notFound } from "next/navigation";
 
 import { scopeFor, NotFoundError } from "@campus-msot/core/authz";
 import { getOssDetail } from "@campus-msot/core/oss";
+import { listVerification } from "@campus-msot/core/verification";
 
 import type { Metadata } from "next";
 
 import { OssDetailView } from "@/components/oss/views";
-import { type StudentDetailTab } from "@/components/students/student-detail-tabs";
 import { StudentDetailViewShell } from "@/components/students/student-detail-view";
 import { buttonClasses } from "@/components/ui/button";
 import { PermissionDenied } from "@/components/ui/feedback";
+import { StudentWorkPanel } from "@/components/work/student-work-panel";
+import { STUDENT_DETAIL_TABS, type StudentDetailTab } from "@/lib/student-detail-tabs";
 import { loadAdminStudentDetailPage } from "@/lib/students-list";
 import { getServerViewer } from "@/lib/zone-guards";
 
@@ -46,7 +48,11 @@ export default async function AdminStudentDetailPage({
   }
 
   const initialTab: StudentDetailTab =
-    query.tab === "open-source" ? "open-source" : query.tab === "activity" ? "activity" : "profile";
+    STUDENT_DETAIL_TABS.find((tab) => tab === query.tab) ?? "profile";
+  const work = await listVerification(await scopeFor(viewer, "work_items", "read"), {
+    student: id,
+    status: "all",
+  });
 
   let oss: Awaited<ReturnType<typeof getOssDetail>> | null = null;
   try {
@@ -68,6 +74,20 @@ export default async function AdminStudentDetailPage({
       openSourcePanel={
         oss ? <OssDetailView data={oss} zone="admin" /> : <p>No active GitHub enrolment.</p>
       }
+      workPanels={{
+        work: (
+          <StudentWorkPanel
+            rows={work.filter((row) => !["achievement", "certificate"].includes(row.kind))}
+            zone="admin"
+          />
+        ),
+        achievements: (
+          <StudentWorkPanel rows={work.filter((row) => row.kind === "achievement")} zone="admin" />
+        ),
+        certificates: (
+          <StudentWorkPanel rows={work.filter((row) => row.kind === "certificate")} zone="admin" />
+        ),
+      }}
       initialTab={initialTab}
       savedKey={query.saved}
     />

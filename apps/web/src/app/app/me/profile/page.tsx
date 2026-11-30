@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { Metadata } from "next";
 
 import { CodeforcesCard } from "@/components/profile/codeforces-card";
@@ -26,6 +28,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       <div>
         <p className="text-sm text-text-muted">Member Portal</p>
         <h1 className="text-2xl font-semibold">Edit Profile</h1>
+        <Link className="text-accent-text underline" href="/app/me/work">
+          My Work
+        </Link>
       </div>
       {params.saved === "1" ? <Notice>Profile saved.</Notice> : null}
       {params.resume === "warn" ? (

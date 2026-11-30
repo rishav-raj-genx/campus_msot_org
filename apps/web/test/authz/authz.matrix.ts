@@ -186,6 +186,52 @@ const ME_API_AUTHENTICATED_FORBIDDEN_KEYS: readonly string[] = [
 ];
 
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
+  {
+    key: "route.admin.verification",
+    kind: "route",
+    module: "work_items",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.hq.verification",
+    kind: "route",
+    module: "work_items",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "notification.read",
+    kind: "action",
+    module: "profile",
+    outcomes: OWN_HANDLE_OUTCOMES,
+    forbiddenKeys: { self: ["privateNote", "private_note", "emailSentAt", "eventKey"] },
+  },
+  ...[
+    "work.create",
+    "work.submit",
+    "work.withdraw",
+    "work.edit",
+    "work.delete",
+    "work.request_correction",
+  ].map((key): AuthzMatrixRow => ({
+    key,
+    kind: "action",
+    module: "work_items",
+    outcomes: OWN_HANDLE_OUTCOMES,
+    forbiddenKeys: {
+      self: ["privateNote", "private_note"],
+      members: ["privateNote", "private_note", "mentorRating"],
+    },
+  })),
+  {
+    key: "work.review",
+    kind: "action",
+    module: "work_items",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+    forbiddenKeys: {
+      self: ["privateNote", "private_note"],
+      members: ["privateNote", "private_note", "mentorRating"],
+    },
+  },
   ...[
     "github.verify_start",
     "external_account.verify",
@@ -360,6 +406,27 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     },
   },
   { key: "profile.save", kind: "action", module: "profile", outcomes: OWN_HANDLE_OUTCOMES },
+  ...[
+    "route.app.work",
+    "route.app.work.new",
+    "route.app.work.detail",
+    "route.app.notifications",
+  ].map((key): AuthzMatrixRow => ({
+    key,
+    kind: "route",
+    module: "work_items",
+    outcomes: {
+      anon: "redirect_login",
+      stuG1: "allow",
+      stuG2: "allow",
+      stuG3: "allow",
+      stuJ1: "allow",
+      caG: "deny",
+      presG: "allow",
+      caJ: "deny",
+      sa: "deny",
+    },
+  })),
   {
     key: "route.app.onboarding",
     kind: "route",

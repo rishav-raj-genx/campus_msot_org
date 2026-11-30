@@ -35,6 +35,13 @@ function define<S extends z.ZodType>(definition: SettingDefinition<S>): SettingD
 }
 
 export const SETTINGS = {
+  "review.mentorRubric": define({
+    schema: z.string().trim().min(1).max(4000),
+    default:
+      "Draft rubric, pending HQ approval. 1: minimal working result; 2: basic implementation; 3: complete and usable; 4: strong engineering and documented use; 5: exceptional quality and demonstrated impact.",
+    description: "Project mentor rating guidance (1–5); OQ-13 requires HQ approval of the draft.",
+    consumer: "Phase 13 verification",
+  }),
   "directory.crossCampus": define({
     schema: z.boolean(),
     default: true,

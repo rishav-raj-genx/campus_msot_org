@@ -302,6 +302,30 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     appFile: "app/me/profile/page.tsx",
   },
   {
+    key: "route.app.work",
+    pattern: "/app/me/work",
+    samplePath: "/app/me/work",
+    zone: "app",
+    module: "work_items",
+    appFile: "app/me/work/page.tsx",
+  },
+  {
+    key: "route.app.work.new",
+    pattern: "/app/me/work/new",
+    samplePath: "/app/me/work/new",
+    zone: "app",
+    module: "work_items",
+    appFile: "app/me/work/new/page.tsx",
+  },
+  {
+    key: "route.app.work.detail",
+    pattern: "/app/me/work/[id]",
+    samplePath: "/app/me/work/11111111-1111-4111-8111-111111111111",
+    zone: "app",
+    module: "work_items",
+    appFile: "app/me/work/[id]/page.tsx",
+  },
+  {
     key: "route.zone.admin",
     pattern: "/admin",
     samplePath: "/admin",
@@ -436,6 +460,31 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     zone: "hq",
     module: "settings",
     appFile: "hq/settings/page.tsx",
+  },
+
+  {
+    key: "route.admin.verification",
+    pattern: "/admin/verification",
+    samplePath: "/admin/verification",
+    zone: "admin",
+    module: "work_items",
+    appFile: "admin/verification/page.tsx",
+  },
+  {
+    key: "route.hq.verification",
+    pattern: "/hq/verification",
+    samplePath: "/hq/verification",
+    zone: "hq",
+    module: "work_items",
+    appFile: "hq/verification/page.tsx",
+  },
+  {
+    key: "route.app.notifications",
+    pattern: "/app/notifications",
+    samplePath: "/app/notifications",
+    zone: "app",
+    module: "profile",
+    appFile: "app/notifications/page.tsx",
   },
 
   // API endpoints
