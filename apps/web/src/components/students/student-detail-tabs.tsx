@@ -11,12 +11,14 @@ export { STUDENT_DETAIL_TABS, type StudentDetailTab } from "@/lib/student-detail
 export function StudentDetailTabs({
   initial,
   profilePanel,
+  codingPanel,
   activityPanel,
   openSourcePanel,
   workPanels,
 }: {
   readonly initial: StudentDetailTab;
   readonly profilePanel: ReactNode;
+  readonly codingPanel?: ReactNode;
   readonly activityPanel: ReactNode;
   readonly openSourcePanel?: ReactNode;
   readonly workPanels?: { work: ReactNode; achievements: ReactNode; certificates: ReactNode };
@@ -25,6 +27,7 @@ export function StudentDetailTabs({
     <Tabs defaultValue={initial}>
       <TabsList aria-label="Student record sections">
         <TabsTrigger value="profile">Profile &amp; Roster</TabsTrigger>
+        <TabsTrigger value="coding">Coding</TabsTrigger>
         <TabsTrigger value="activity">Activity</TabsTrigger>
         <TabsTrigger value="open-source">Open Source</TabsTrigger>
         <TabsTrigger value="work">Work</TabsTrigger>
@@ -32,6 +35,7 @@ export function StudentDetailTabs({
         <TabsTrigger value="certificates">Certificates</TabsTrigger>
       </TabsList>
       <TabsContent value="profile">{profilePanel}</TabsContent>
+      <TabsContent value="coding">{codingPanel ?? "No coding data available."}</TabsContent>
       <TabsContent value="activity">{activityPanel}</TabsContent>
       <TabsContent value="open-source">
         {openSourcePanel ?? "No GitHub data available."}

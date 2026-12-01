@@ -35,15 +35,18 @@ const PRIVATE_ROUTES = [
   "/app/onboarding",
   "/app/me/profile",
   "/app/me/settings",
+  "/app/programming/leetcode",
   "/admin",
   "/admin/students",
   "/admin/students/new",
+  "/admin/rankings/leetcode",
   "/hq",
   "/hq/campuses",
   "/hq/campuses/ghaziabad",
   "/hq/admins",
   "/hq/students",
   "/hq/students/new",
+  "/hq/rankings/leetcode",
 ];
 
 export default async function globalSetup(): Promise<void> {

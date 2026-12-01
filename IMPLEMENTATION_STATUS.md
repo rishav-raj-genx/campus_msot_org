@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| **Overall status** | **Phases 1–13 PASS.**                                                                |
-| **Last updated**   | 2026-11-29 (Phase 13 final audit)                                                    |
-| **How to proceed** | Start Phase 14 in a new chat using its Phase Kickoff prompt. See `PHASE_HANDOFF.md`. |
+|                    |                                                                          |
+| ------------------ | ------------------------------------------------------------------------ |
+| **Overall status** | **Phases 1–14 PASS.**                                                    |
+| **Last updated**   | 2026-11-30 (Prompt 15.2 complete)                                        |
+| **How to proceed** | Continue with Prompt 15.3 in this Phase 15 chat. See `PHASE_HANDOFF.md`. |
 
 ## Phase list
 
@@ -23,8 +23,8 @@
 | 11  | Integration framework, worker and Codeforces               | **PASS**    | M    |
 | 12  | GitHub integration and Open Source Tracker                 | **PASS**    | L    |
 | 13  | Work items, verification queue and notifications           | **PASS**    | L    |
-| 14  | Manual platform stats and programming leaderboards         | NOT STARTED | M    |
-| 15  | Academic records and assessment scores                     | NOT STARTED | L    |
+| 14  | Manual platform stats and programming leaderboards         | **PASS**    | M    |
+| 15  | Academic records and assessment scores                     | NOT PASS    | L    |
 | 16  | Readiness engine, configuration and ranks                  | NOT STARTED | L    |
 | 17  | Student dashboard and quarterly snapshots                  | NOT STARTED | M    |
 | 18  | Opportunities (manual)                                     | NOT STARTED | M    |
@@ -43,6 +43,40 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 15: Academic records and assessment scores (NOT PASS; Prompt 15.2 complete, 2026-11-30)
+
+Prompt 15.1 reverified Phase 14 PASS at `main@76845c4`. Prompt 15.2 delivers migration 0023 (academic profile, semester results and internal assessments), HQ-only grid and actions, keyboard/paste editing, diff review, fresh-auth atomic save, optimistic conflict detection, per-cell audits and history. Nullable-subject internal entries use a NULL-safe unique key. The Phase 16 extension is a typed change event only; no readiness calculation or job is wired.
+
+Validation: guarded test-database reset/migrate/DEMO seed, followed by a reset/migrate to remove fixture collisions, passed **94 files / 1,075 tests**. CHECKS passed formatting, lint, strict TypeScript, **1,075 tests**, and web/worker builds. AUTHZ passed **14/14** with real HQ-only save/history probes. Focused E2E passed **2/2**; full E2E passed **118 / 120 with two established mobile gallery skips** in 7.6 minutes. Migration generation reports no drift; Drizzle consistency and whitespace checks pass. [15.2 report](docs/reports/phase-15-prompt-15.2.md).
+
+OQ-21: campus admins may enter their own campus's assessments by default (future HQ switch). OQ-11: students see their own academics read-only. Neither blocks. **Prompt 15.3 READY**; imports, assessment scores, tiered reads and final audit remain pending, so Phase 15 is not PASS. All work remains uncommitted; existing Phase 14 changes are preserved.
+
+Recovery: retain the additive tables and academic audit history on application rollback; use a reviewed forward repair. Never drop populated academic tables or rewrite applied migration 0023. Only the guarded disposable test database was reset; development received an additive migration for browser validation.
+
+### Phase 14: Manual platform stats and programming leaderboards (PASS, 2026-11-30)
+
+**Prompts 14.1–14.5 PASS.** Prompt 14.1 reverified the Phase 13 gate at `main` / `76845c4` and recorded OQ-06 as manual only. No written owner approval exists for automated LeetCode or CodeChef, so no automated adapter, feature flag, provider endpoint or derived CodeChef star-band setting was added.
+
+14.2 adds migration 0021 and the strict per-platform manual-stat schemas. Linked students can submit LeetCode E/M/H with optional contest fields/badge, CodeChef rating/highest/contests/solved/self-reported stars, and GFG solved totals from `/app/me/profile`. Evidence always comes from the stored canonical profile URL. One pending row per student/platform is shown as “Self-reported · pending”; submission changes only sync state and never writes pending values into `coding_metrics_current`.
+
+The registered `platform_stats` queue adapter renders submitted fields and the canonical profile through `SafeExternalLink`. Campus-scoped audited review verifies into `coding_metrics_current` with `source=manual`, reviewer and `as_of`, or rejects with a required reason and notification. Unsupported streak, calendar and global-rank fields remain NULL with `field_availability=not_available`. The daily maintenance job applies the configured 45-day manual threshold and creates idempotent reminders once per 30-day age bucket. The worker queue is `sync.manual_stats.maintenance`.
+
+Validation on 2026-11-30: CHECKS passed (**89 files / 1,061 tests**, strict types, lint, formatting, web/worker production builds); guarded DB-CHECKS reset/migrated/seeded 300 DEMO students and repeated **89 files / 1,061 tests**; AUTHZ passed **14/14**, including another-campus review returning 404. The three new integration scenarios prove submit → queue → verify → metrics, rejection/notification, pending-value exclusion, configurable stale transition and reminder deduplication. E2E was not requested by Prompt 14.2 and remains part of later Phase 14 UI gates. No dependency, commit, push, deployment or non-local database operation. [14.2 report](docs/reports/phase-14-prompt-14.2.md).
+
+14.3 adds the member programming area and one-query leaderboard DAL for LeetCode, Codeforces and CodeChef. `/app/programming` redirects to LeetCode. Cohort scope is the default, with the configured campus/all widening supported only through the branded server scope; query-string campus/batch tampering is ignored. Active students only, competition ranks, documented secondary ordering, stable display ordering, NULL-unranked semantics, not-linked-last placement, own-row pinning, per-platform filters/sorts, 50-row pages, explicit data-state badges and a temporary accessible stats drawer all pass. The shared member policy now requests student context so a dual-role President cannot widen their member leaderboard through an admin grant.
+
+Prompt 14.3 validation: CHECKS and guarded DB-CHECKS passed (**91 files / 1,066 tests**); production build includes `/app/programming` and `/app/programming/[platform]`; AUTHZ passed **14/14**; full E2E passed **112/114 with two established mobile gallery skips** in 7.2 minutes. New DAL tests prove competition ties, rank gaps, platform-specific defaults, genuine zero versus NULL, active-only scope, setting-based widening and tamper resistance. DOM tests prove every data-state label and drawer accessibility. Desktop and 390 px journeys pass AC-CP-01…03, axe and overflow checks. No dependency, schema change, automated provider request, commit, push, deployment or non-local database operation was added in 14.3. [14.3 report](docs/reports/phase-14-prompt-14.3.md).
+
+14.4 reuses the shared leaderboard SQL for campus-admin and HQ rankings. Campus admins are fixed to their campus with batch filtering; HQ can select any active campus/batch or all campuses. The three registered CSV lists (`rankings.leetcode`, `rankings.codeforces`, `rankings.codechef`) ignore pagination and export the full filtered authorized set. Admin/HQ student detail now includes a Coding tab with per-platform metrics, data state, source, verifier and as-of time. Migration 0022 adds the weekly-history idempotency key, and the worker runs `snapshot.coding_metrics.weekly` at Monday 02:00 Asia/Kolkata with a deterministic IST week boundary.
+
+Prompt 14.4 validation: guarded DB-CHECKS passed through migration 0022 and **92 files / 1,069 tests**; CHECKS passed formatting, lint, strict types, the same **1,069 tests**, worker build and Next production build; AUTHZ passed **14/14** after one transient contention timeout was isolated and the exact command reran cleanly; full E2E passed **116 / 118 with two established mobile gallery skips** in 7.3 minutes. New tests prove campus/HQ scope, another-campus denial, batch filtering, a 55-row full filtered CSV from page 2, and weekly retry/next-week behavior. Desktop and 390 px ranking/Coding journeys pass axe and overflow checks. The audit repaired one outdated CRUD tab-list expectation. No dependency, automated provider request, commit, push, deployment or non-local database operation was added. [14.4 report](docs/reports/phase-14-prompt-14.4.md).
+
+Prompt 14.5 re-read every Phase 14 criterion, inspected the complete tracked and untracked diff, and strengthened the acceptance trace. One integration path now proves self-report → pending excluded → campus verification → manual metrics → leaderboard → CSV, while separate assertions prove Codeforces metrics enter through `recordAdapterResult` with `source=api` and a 46-day manual row reaches the leaderboard as `stale`. Denials cover another cohort, another campus, anonymous routes and a student requesting `rankings.leetcode` CSV. Provider scans found no forbidden endpoint literals in implementation files; metric NULLs remain unavailable rather than zero; changed implementation files contain no deferred-work markers, secrets, readiness computation or directory work.
+
+Final validation on 2026-11-30: the exact DB-CHECKS command reset the local development database, migrated through 0022, seeded 300 DEMO students and passed **92 files / 1,069 tests**. That reset removed the prior live GitHub OAuth row; Phase 12's durable report remains historical evidence, not current local state. CHECKS passed formatting, lint, strict types, the same **1,069 tests**, worker build and Next production build. AUTHZ passed **14/14**. The final full E2E run passed **116 / 118 with two established mobile gallery skips** in 7.4 minutes. The audit repaired a pre-existing live Codeforces full-suite timeout: the first provider job needed 1.2 minutes, so its queue/provider bound is now 120 seconds while retaining real API, worker, persistence, simulated-503 and canary assertions; an outage still fails under the 240-second test cap. [14.5 final audit](docs/reports/phase-14-prompt-14.5.md).
+
+Migration recovery: retain the additive submission/history data and unique history index on application rollback; stop/drain `sync.manual_stats.maintenance` and `snapshot.coding_metrics.weekly`, then use a reviewed forward repair. On an empty disposable database only, 0022 can be reversed with `DROP INDEX coding_metrics_history_weekly_key`; 0021 can be reversed with `DROP TABLE manual_stat_submission` followed by `DROP TYPE manual_stat_submission_status`. No commit, push, deployment or non-local database operation was performed. **Phase 15 is READY.**
 
 ### Phase 13: Work items, verification queue and notifications (PASS, 2026-11-29)
 

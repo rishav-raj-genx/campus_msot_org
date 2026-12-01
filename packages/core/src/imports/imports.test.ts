@@ -29,6 +29,7 @@ describe("Import CSV parser & encoding checks (Prompt 9.2)", () => {
     ]);
     expect(parsed.rows).toHaveLength(2);
     expect(parsed.rows[0]!.parsed).toEqual({
+      academicCells: {},
       rollNo: "26MSOT001",
       name: { kind: "set", value: "Asha Rao" },
       email: { kind: "set", value: "asha@students.mirai.test" },
@@ -83,17 +84,12 @@ describe("Import CSV parser & encoding checks (Prompt 9.2)", () => {
 });
 
 describe("Student import header & row contract (Prompt 9.2)", () => {
-  it("rejects whole file when academic columns appear (Phase 15 message)", () => {
-    const csv = "roll_no,name,cgpa,attendance_pct\nDEMO-001,Asha,8.5,92\n";
-    try {
-      parseCsvWithContract(csv, STUDENT_IMPORT_CONTRACT);
-      expect.unreachable("should have rejected academic columns");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ImportFileRejectionError);
-      expect((err as ImportFileRejectionError).message).toContain(
-        "Academic columns are Super-Admin-only and become available in Phase 15",
-      );
-    }
+  it("parses HQ academic summary headers for the uploader policy to authorize", () => {
+    const parsed = parseCsvWithContract(
+      "roll_no,cgpa,attendance_pct\nDEMO-001,8.5,92\n",
+      STUDENT_IMPORT_CONTRACT,
+    );
+    expect(parsed.rows[0]?.parsed?.academicCells).toEqual({ cgpa: "8.5", attendance_pct: "92" });
   });
 
   it("parses handle columns with the profile normalisers (Prompt 10.2, IMP-01)", () => {
@@ -191,6 +187,7 @@ describe("Student import header & row contract (Prompt 9.2)", () => {
 
     // Row 4: all optional cells empty -> empty cells parse cleanly as { kind: "empty" }
     expect(parsed.rows[3]!.parsed).toEqual({
+      academicCells: {},
       rollNo: "DEMO-004",
       name: { kind: "empty" },
       email: { kind: "empty" },

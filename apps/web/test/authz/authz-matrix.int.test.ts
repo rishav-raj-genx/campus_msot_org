@@ -49,6 +49,7 @@ import {
 import { getPublicCampusBySlug, getStudentById, listStudents } from "@campus-msot/core/dal";
 import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
+import { ACADEMIC_ACTION_PROBES } from "./academic-probes";
 import {
   AUTHZ_MATRIX,
   assertMatrixCoverage,
@@ -136,6 +137,7 @@ import { proxy } from "@/proxy";
 
 const ACTION_PROBES: Readonly<Record<string, Probe>> = {
   ...WORK_ACTION_PROBES,
+  ...ACADEMIC_ACTION_PROBES,
   ...CODEFORCES_ACTION_PROBES,
   ...GITHUB_ACTION_PROBES,
   ...HQ_ACTION_PROBES,
@@ -1408,6 +1410,13 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
         depsFor(stuG1.viewer),
       );
       expect(stuRes.status).toBe(403);
+      const studentRankingRes = await handleGetExportCsv(
+        new Request(`${fixtureSet.baseURL}/api/v1/exports/rankings.leetcode.csv`, {
+          headers: { "x-request-id": "exp-stu-ranking-1" },
+        }),
+        depsFor(stuG1.viewer),
+      );
+      expect(studentRankingRes.status).toBe(403);
 
       // Unknown list → 404; invalid filter → 422
       const unknownRes = await handleGetExportCsv(

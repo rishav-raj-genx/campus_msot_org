@@ -1,4 +1,5 @@
 import { loadServerEnv } from "@campus-msot/config/env";
+import { codingMetricsWeeklyJob } from "@campus-msot/core/coding-metrics";
 import {
   importActivationJob,
   notificationEmailJob,
@@ -7,6 +8,7 @@ import {
   type WorkerRuntime,
 } from "@campus-msot/core/jobs";
 import { createLogger } from "@campus-msot/core/log";
+import { manualStatsMaintenanceJob } from "@campus-msot/core/manual-stats";
 import {
   canaryJob,
   codeforcesJobs,
@@ -56,6 +58,8 @@ async function main(): Promise<void> {
       await registerJob(boss, importActivationJob, { db, logger: log });
       await registerJob(boss, notificationEmailJob, { db, logger: log });
       await registerJob(boss, staleSweepJob, { db, logger: log });
+      await registerJob(boss, manualStatsMaintenanceJob, { db, logger: log });
+      await registerJob(boss, codingMetricsWeeklyJob, { db, logger: log });
       await registerJob(boss, codeforces.batch, { db, logger: log });
       await registerJob(boss, codeforces.detail, { db, logger: log });
       await registerJob(boss, canaryJob(codeforces.canary), { db, logger: log });
@@ -72,6 +76,8 @@ async function main(): Promise<void> {
         "email.send",
         "email.notification",
         "sync.stale_sweep",
+        "sync.manual_stats.maintenance",
+        "snapshot.coding_metrics.weekly",
         "sync.codeforces.batch",
         "sync.codeforces.detail",
         "canary.codeforces",

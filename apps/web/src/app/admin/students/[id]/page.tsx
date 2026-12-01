@@ -2,12 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { scopeFor, NotFoundError } from "@campus-msot/core/authz";
+import { getStudentCodingDetail } from "@campus-msot/core/dal";
 import { getOssDetail } from "@campus-msot/core/oss";
 import { listVerification } from "@campus-msot/core/verification";
 
 import type { Metadata } from "next";
 
 import { OssDetailView } from "@/components/oss/views";
+import { StudentCodingPanel } from "@/components/students/student-coding-panel";
 import { StudentDetailViewShell } from "@/components/students/student-detail-view";
 import { buttonClasses } from "@/components/ui/button";
 import { PermissionDenied } from "@/components/ui/feedback";
@@ -53,6 +55,7 @@ export default async function AdminStudentDetailPage({
     student: id,
     status: "all",
   });
+  const coding = await getStudentCodingDetail(await scopeFor(viewer, "leaderboards", "read"), id);
 
   let oss: Awaited<ReturnType<typeof getOssDetail>> | null = null;
   try {
@@ -71,6 +74,7 @@ export default async function AdminStudentDetailPage({
       handles={result.handles}
       handleConflicts={result.handleConflicts}
       isSelf={result.isSelf}
+      codingPanel={<StudentCodingPanel cards={coding} />}
       openSourcePanel={
         oss ? <OssDetailView data={oss} zone="admin" /> : <p>No active GitHub enrolment.</p>
       }

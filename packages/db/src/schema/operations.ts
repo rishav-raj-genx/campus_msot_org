@@ -122,6 +122,7 @@ export const importJob = pgTable(
       .references(() => user.id),
     fileName: text("file_name").notNull(),
     fileSha256: text("file_sha256").notNull(),
+    context: jsonb("context").$type<Record<string, unknown>>().notNull().default({}),
     status: importJobStatus("status").notNull().default("validated"),
     summary: jsonb("summary").$type<Partial<ImportJobSummaryJson>>().notNull().default({}),
     failureReason: text("failure_reason"),

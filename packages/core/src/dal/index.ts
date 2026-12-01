@@ -16,6 +16,9 @@ import {
 
 import { ForbiddenError, NotFoundError, project, type Scope } from "../authz";
 
+export * from "./leaderboard";
+export * from "./coding-detail";
+
 export type DalExecutor = Executor;
 
 export function assertValidScope(scope: Scope): void {

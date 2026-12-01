@@ -75,3 +75,7 @@ export {
   type PlannedImportRow,
   type ValidatedCsvRow,
 } from "./types";
+
+export {createAcademicImportContract, academicImportOptionsSchema, ACADEMIC_CSV_COLUMNS, SUMMARY_COLUMN_MAP} from "./academic-contract";
+export type {AcademicImportOptions} from "./academic-contract";
+export {uploadAcademicImportAction,confirmAcademicImportAction} from "./academic-actions";

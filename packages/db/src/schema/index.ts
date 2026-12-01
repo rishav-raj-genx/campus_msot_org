@@ -11,3 +11,4 @@ export * from "./github";
 export * from "./operations";
 export * from "./work";
 export * from "./notifications";
+export * from "./academics";

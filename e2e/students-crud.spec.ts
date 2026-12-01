@@ -89,10 +89,11 @@ test.describe("Student management CRUD, lifecycle, detail & HQ transfer (Prompt 
       await expect(page.getByText("Student added in invited status.")).toBeVisible();
       await expect(page.getByText(`DEMO-ADD-${upperSuffix}`).first()).toBeVisible();
 
-      // Phase 12 adds the Open Source record tab.
+      // Phase 14 adds Coding alongside the Phase 12 Open Source record tab.
       const tabNames = await page.getByRole("tab").allTextContents();
       expect(tabNames).toEqual([
         "Profile & Roster",
+        "Coding",
         "Activity",
         "Open Source",
         "Work",

@@ -39,6 +39,8 @@ export interface ScopeForOptions {
   readonly requestedCampusId?: string;
   /** Optional preloaded DS-3 settings (primarily for unit tests). */
   readonly settings?: ScopeSettingsSnapshot;
+  /** Use the linked active student capability inside `/app`, even when that user also has a grant. */
+  readonly studentContext?: boolean;
 }
 
 const PUBLIC_MODULES: ReadonlySet<Module> = new Set(["public", "campus_public", "practice"]);
@@ -49,6 +51,7 @@ const INCOMPLETE_PROFILE_ALLOWED_MODULES: ReadonlySet<Module> = new Set([
   "auth",
   "activation",
   "profile",
+  "manual_stats",
 ]);
 const ADMIN_ONLY_MODULES: ReadonlySet<Module> = new Set([
   "students",
@@ -160,6 +163,7 @@ export async function scopeFor(
 
   const campusAdmin = findCampusAdminGrant(viewer);
   const isContentEditor = hasGrant(viewer, "content_editor");
+  const studentContext = options?.studentContext === true && viewer.student !== undefined;
 
   // DS-6: content_editor applies only to practice content, never student/campus tables.
   if (module === "practice" && intent === "write") {
@@ -175,7 +179,7 @@ export async function scopeFor(
     );
   }
 
-  if (isSuperAdmin) {
+  if (isSuperAdmin && !studentContext) {
     // Super Admin has no student-owned profile unless they also hold a student row (plan.md §4.3).
     if (module === "profile" && !viewer.student) {
       throw new ForbiddenError("Super Admin has no student profile record.", "no_student_record");
@@ -187,7 +191,7 @@ export async function scopeFor(
     });
   }
 
-  if (campusAdmin) {
+  if (campusAdmin && !studentContext) {
     if (
       SUPER_ADMIN_ONLY_READ_MODULES.has(module) ||
       (intent === "write" && SUPER_ADMIN_ONLY_WRITE_MODULES.has(module))

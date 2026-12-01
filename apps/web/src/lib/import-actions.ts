@@ -1,5 +1,6 @@
 "use server";
 
+
 // Student CSV import (Prompt 9.3; plan.md §6.5, §14.1.1, §14.1.2). Campus admins import into their own
 // campus (from the grant); HQ chooses the campus. Every step goes through `webAction` (viewer → Zod →
 // policy with `can("imports:students")` and the `imports` Scope → transaction → audit). Jobs outside
@@ -7,6 +8,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { requireFreshAuth } from "@campus-msot/core/auth";
 import {
   can,
   ForbiddenError,
@@ -19,6 +21,8 @@ import {
 } from "@campus-msot/core/authz";
 import { RuleViolationError } from "@campus-msot/core/dal";
 import {
+  getImportJob,
+  SUMMARY_COLUMN_MAP,
   confirmImportJob,
   ImportFileRejectionError,
   MAX_IMPORT_BYTES,
@@ -185,8 +189,11 @@ export const confirmStudentImportAction = webAction(
   {
     key: "import.apply",
     module: "imports",
-    policy: (viewer: Viewer, _input: z.output<typeof jobSchema>, ctx: PolicyEvalContext) =>
-      importPolicy(viewer, ctx),
+    policy: async (viewer: Viewer, input: z.output<typeof jobSchema>, ctx: PolicyEvalContext) => {
+ const policy=await importPolicy(viewer,ctx);const job=await getImportJob(policy.scope,input.jobId,ctx.db);
+ if(job.summary.headers.some(h=>h in SUMMARY_COLUMN_MAP)){if(!viewer.authenticated)throw new UnauthenticatedError();requireFreshAuth(viewer.session,15);}
+ return policy;
+ },
     audit: {
       action: "import.apply",
       entityType: "import_job",
@@ -254,6 +261,8 @@ export async function confirmStudentImportFormAction(
   formData: FormData,
 ): Promise<FormState> {
   const zone = readZone(formData);
+  const rawJobId = formData.get("jobId");
+  const jobId = typeof rawJobId === "string" ? rawJobId : "";
   return submitForm(
     confirmFormSchema,
     formData,
@@ -273,6 +282,7 @@ export async function confirmStudentImportFormAction(
       return { jobId: data.jobId, outcome: result.outcome, emails };
     },
     {
+      reauthNext: jobPath(zone, jobId),
       successPath: (r) =>
         `${jobPath(zone, r.jobId)}?saved=${r.outcome}${r.emails === "none" ? "" : `&emails=${r.emails}`}`,
     },

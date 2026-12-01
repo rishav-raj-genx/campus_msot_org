@@ -675,8 +675,9 @@ describe("plan.md §9.1 conventions", () => {
     const { rows } = await testOwnerPool().query<{ t: string }>(
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
-    // Tables delivered through Phase 13.2. Notifications arrive in 13.4.
+    // Tables delivered through Phase 15.2.
     expect(rows.map((r) => r.t)).toEqual([
+      "academic_profile",
       "academic_session",
       "account",
       "achievement",
@@ -704,6 +705,8 @@ describe("plan.md §9.1 conventions", () => {
       "handle_conflict",
       "import_job",
       "import_job_row",
+      "internal_assessment",
+      "manual_stat_submission",
       "notification",
       "oss_evidence",
       "oss_metrics_current",
@@ -716,6 +719,7 @@ describe("plan.md §9.1 conventions", () => {
       "rate_limit_bucket",
       "role_assignment",
       "section",
+      "semester_result",
       "session",
       "student",
       "student_profile",

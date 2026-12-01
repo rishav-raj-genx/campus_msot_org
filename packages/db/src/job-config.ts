@@ -15,6 +15,8 @@ export const JOB_QUEUES = [
   "email.send",
   "email.notification",
   "sync.stale_sweep",
+  "sync.manual_stats.maintenance",
+  "snapshot.coding_metrics.weekly",
   "sync.codeforces.batch",
   "sync.codeforces.detail",
   "canary.codeforces",

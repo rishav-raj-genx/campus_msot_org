@@ -6,12 +6,14 @@ import {
   type MemberPreview,
   type OwnProfileSnapshot,
 } from "@campus-msot/core/dal";
+import { getOwnManualStats, type OwnManualStatsItem } from "@campus-msot/core/manual-stats";
 import { getCodeforcesCard, type CodeforcesCardData } from "@campus-msot/core/sync";
 
 export interface ProfilePageData {
   readonly codeforces: CodeforcesCardData;
   readonly snapshot: OwnProfileSnapshot;
   readonly preview: MemberPreview;
+  readonly manualStats: readonly OwnManualStatsItem[];
 }
 
 export async function loadProfilePage(
@@ -22,5 +24,6 @@ export async function loadProfilePage(
   const snapshot = await getOwnProfileSnapshot(scope, db);
   const preview = await getOwnMemberPreview(scope, db);
   const codeforces = await getCodeforcesCard(scope, snapshot.studentId, db);
-  return { snapshot, preview, codeforces };
+  const manualStats = await getOwnManualStats(scope, db);
+  return { snapshot, preview, codeforces, manualStats };
 }

@@ -1,0 +1,176 @@
+import { randomUUID } from "node:crypto";
+
+import { test, expect } from "@playwright/test";
+import { eq, inArray } from "drizzle-orm";
+
+import { schema } from "@campus-msot/db";
+
+import {
+  openOwnerDb,
+  signInSuperAdmin,
+  provisionUser,
+  signIn,
+  removeUser,
+  seriousAxeViolations,
+} from "./support/hq";
+
+test("academic import: all variants, HQ roster columns, persisted audits and campus header denial", async ({
+  page,
+}, testInfo) => {
+  // This journey intentionally covers three academic import variants, a roster import and a
+  // cross-role denial; cold Next.js route compilation can exceed the normal journey budget.
+  test.setTimeout(300_000);
+  const { db, pool, env } = openOwnerDb();
+  const hq = await signInSuperAdmin(
+    page,
+    db,
+    env.BETTER_AUTH_SECRET!,
+    `academic-import-${testInfo.project.name}`,
+  );
+  const [batch] = await db.select().from(schema.batch).limit(1);
+  const [session] = await db
+    .select()
+    .from(schema.academicSession)
+    .where(eq(schema.academicSession.isCurrent, true));
+  if (!batch || !session) throw new Error("Missing DEMO references");
+  const suffix = randomUUID().slice(0, 8);
+  const roll = `DEMO-ACA-${suffix}`;
+  const [student] = await db
+    .insert(schema.student)
+    .values({
+      campusId: batch.campusId,
+      rollNo: roll,
+      fullName: "DEMO Academic Import",
+      officialEmail: `academic-import.${suffix}@students.mirai.test`,
+      status: "active",
+    })
+    .returning();
+  if (!student) throw new Error("Student missing");
+  await db.insert(schema.enrolment).values({
+    studentId: student.id,
+    batchId: batch.id,
+    startsOn: "2026-01-01",
+    reason: "admission",
+    isActive: true,
+  });
+  const admin = await provisionUser(db, env.BETTER_AUTH_SECRET!, {
+    email: `academic-import-admin.${suffix}@staff.mirai.test`,
+  });
+  await db.insert(schema.roleAssignment).values({
+    userId: admin.userId,
+    role: "campus_admin",
+    campusId: batch.campusId,
+    title: "campus_manager",
+  });
+  try {
+    for (const [variant, csv] of [
+      [
+        "summary",
+        `roll_no,tenth_pct,twelfth_pct,cgpa,active_backlogs,attendance_pct\n${roll},75,80,8.5,0,90\n`,
+      ],
+      ["semester", `roll_no,semester_no,sgpa\n${roll},1,9.25\n`],
+      [
+        "internal",
+        `roll_no,semester_no,kind,sequence,score,max_score,held_on\n${roll},1,MST,1,32,40,2026-11-30\n`,
+      ],
+    ] as const) {
+      await page.goto("/hq/academics/import");
+      await page.getByLabel("Campus", { exact: true }).selectOption(batch.campusId);
+      await page.getByLabel("Batch", { exact: true }).selectOption(batch.id);
+      await page.getByLabel("Session", { exact: true }).selectOption(session.id);
+      await page.getByLabel("Variant", { exact: true }).selectOption(variant);
+      await page
+        .getByLabel("CSV file", { exact: true })
+        .setInputFiles({ name: `${variant}.csv`, mimeType: "text/csv", buffer: Buffer.from(csv) });
+      await page.getByRole("button", { name: "Upload and preview" }).click();
+      await expect(page).toHaveURL(/\/hq\/imports\//);
+      await expect(
+        page.getByText("Preview ready: not applied yet", { exact: false }),
+      ).toBeVisible();
+      if (variant === "summary") {
+        expect(
+          await db
+            .select()
+            .from(schema.academicProfile)
+            .where(eq(schema.academicProfile.studentId, student.id)),
+        ).toHaveLength(0);
+        await expect(page.getByText("CGPA:", { exact: false })).toBeVisible();
+        expect(await seriousAxeViolations(page)).toEqual([]);
+      }
+      await page.getByRole("button", { name: "Confirm academic import" }).click();
+      await expect(
+        page.getByText("Import applied. Academic records have been updated.", { exact: false }),
+      ).toBeVisible();
+    }
+    const [profile] = await db
+      .select()
+      .from(schema.academicProfile)
+      .where(eq(schema.academicProfile.studentId, student.id));
+    expect(profile?.cgpa).toBe("8.50");
+    await page.goto("/hq/students/import");
+    await page.getByLabel("Campus to import into").selectOption(batch.campusId);
+    await page.getByLabel(/CSV file/).setInputFiles({
+      name: "roster.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(`roll_no,cgpa\n${roll},9\n`),
+    });
+    await page.getByRole("button", { name: "Upload and preview" }).click();
+    await expect(page).toHaveURL(/\/hq\/imports\//);
+    const privateJobUrl = page.url();
+    await page.getByRole("button", { name: "Confirm import", exact: true }).click();
+    await expect(page).toHaveURL(/saved=applied/);
+    const [updated] = await db
+      .select()
+      .from(schema.academicProfile)
+      .where(eq(schema.academicProfile.studentId, student.id));
+    expect(updated?.cgpa).toBe("9.00");
+    const audits = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.entityId, student.id));
+    expect(audits.filter((a) => a.entityType === "academic_cell")).toHaveLength(9);
+    await page.context().clearCookies();
+    await signIn(page, admin);
+    await expect(page).toHaveURL(/\/admin$/);
+    await page.goto("/admin/students/import");
+    await page.getByLabel(/CSV file/).setInputFiles({
+      name: "forbidden.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(`roll_no,cgpa\n${roll},\n`),
+    });
+    await page.getByRole("button", { name: "Upload and preview" }).click();
+    await expect(page.getByText(/Academic columns are Super Admin only/)).toBeVisible();
+    const id = privateJobUrl.split("/").pop()!;
+    const response = await page.goto(`/admin/imports/${id}`);
+    expect(response?.status()).toBe(404);
+  } finally {
+    const jobs = await db
+      .select({ id: schema.importJob.id })
+      .from(schema.importJob)
+      .where(inArray(schema.importJob.createdBy, [hq.userId, admin.userId]));
+    if (jobs.length) {
+      await db.delete(schema.importJobRow).where(
+        inArray(
+          schema.importJobRow.jobId,
+          jobs.map((j) => j.id),
+        ),
+      );
+      await db.delete(schema.importJob).where(
+        inArray(
+          schema.importJob.id,
+          jobs.map((j) => j.id),
+        ),
+      );
+    }
+    await db
+      .delete(schema.internalAssessment)
+      .where(eq(schema.internalAssessment.studentId, student.id));
+    await db.delete(schema.semesterResult).where(eq(schema.semesterResult.studentId, student.id));
+    await db.delete(schema.academicProfile).where(eq(schema.academicProfile.studentId, student.id));
+    await db.delete(schema.enrolment).where(eq(schema.enrolment.studentId, student.id));
+    await db.delete(schema.student).where(eq(schema.student.id, student.id));
+    await removeUser(db, hq.userId);
+    await removeUser(db, admin.userId);
+    await pool.end();
+  }
+});

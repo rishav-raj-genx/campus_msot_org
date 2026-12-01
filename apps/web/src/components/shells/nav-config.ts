@@ -60,7 +60,7 @@ export const MEMBER_NAV: readonly NavItem[] = [
     id: "programming",
     label: "Programming",
     href: "/app/programming",
-    status: "planned",
+    status: "live",
     deliveredBy: "Phase 14",
   },
   {
@@ -81,6 +81,13 @@ export const MEMBER_NAV: readonly NavItem[] = [
 ];
 
 export const ADMIN_NAV: readonly NavItem[] = [
+  {
+    id: "rankings",
+    label: "Rankings",
+    href: "/admin/rankings/leetcode",
+    status: "live",
+    deliveredBy: "Phase 14",
+  },
   {
     id: "open-source",
     label: "Open Source",
@@ -121,6 +128,20 @@ export const ADMIN_NAV: readonly NavItem[] = [
 ];
 
 export const HQ_NAV: readonly NavItem[] = [
+  {
+    id: "academics",
+    label: "Academics",
+    href: "/hq/academics",
+    status: "live",
+    deliveredBy: "Phase 15",
+  },
+  {
+    id: "rankings",
+    label: "Rankings",
+    href: "/hq/rankings/leetcode",
+    status: "live",
+    deliveredBy: "Phase 14",
+  },
   {
     id: "verification",
     label: "Verification",

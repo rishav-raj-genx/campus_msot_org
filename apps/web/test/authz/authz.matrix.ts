@@ -187,6 +187,34 @@ const ME_API_AUTHENTICATED_FORBIDDEN_KEYS: readonly string[] = [
 
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
   {
+    key: "route.hq.academics.import",
+    kind: "route",
+    module: "academics",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "import.academic.preview",
+    kind: "action",
+    module: "imports",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  { key: "import.academic.apply", kind: "action", module: "imports", outcomes: HQ_ACTION_OUTCOMES },
+  { key: "route.hq.academics", kind: "route", module: "academics", outcomes: HQ_ROUTE_OUTCOMES },
+  { key: "academic.grid.save", kind: "action", module: "academics", outcomes: HQ_ACTION_OUTCOMES },
+  { key: "academic.history", kind: "action", module: "academics", outcomes: HQ_ACTION_OUTCOMES },
+  {
+    key: "route.admin.rankings",
+    kind: "route",
+    module: "leaderboards",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.hq.rankings",
+    kind: "route",
+    module: "leaderboards",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
     key: "route.admin.verification",
     kind: "route",
     module: "work_items",
@@ -231,6 +259,18 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
       self: ["privateNote", "private_note"],
       members: ["privateNote", "private_note", "mentorRating"],
     },
+  },
+  {
+    key: "manual_stats.submit",
+    kind: "action",
+    module: "manual_stats",
+    outcomes: OWN_HANDLE_OUTCOMES,
+  },
+  {
+    key: "manual_stats.review",
+    kind: "action",
+    module: "manual_stats",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
   },
   ...[
     "github.verify_start",
@@ -415,6 +455,22 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     key,
     kind: "route",
     module: "work_items",
+    outcomes: {
+      anon: "redirect_login",
+      stuG1: "allow",
+      stuG2: "allow",
+      stuG3: "allow",
+      stuJ1: "allow",
+      caG: "deny",
+      presG: "allow",
+      caJ: "deny",
+      sa: "deny",
+    },
+  })),
+  ...["route.app.programming", "route.app.programming_platform"].map((key): AuthzMatrixRow => ({
+    key,
+    kind: "route",
+    module: "leaderboards",
     outcomes: {
       anon: "redirect_login",
       stuG1: "allow",
@@ -827,6 +883,8 @@ export const INCOMPLETE_STUDENT_EXPECTATIONS: {
     "route.app.onboarding": "allow",
     "route.app.profile": "redirect_onboarding",
     "route.app.settings": "allow",
+    "route.app.programming": "redirect_onboarding",
+    "route.app.programming_platform": "redirect_onboarding",
   },
   actions: {
     "onboarding.save_required": "allow",

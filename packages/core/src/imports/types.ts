@@ -78,6 +78,8 @@ export interface ImportContract<
   TPayload extends Record<string, unknown> = Record<string, unknown>,
 > {
   readonly kind: ImportKind;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly rejectInvalidRows?: boolean;
   readonly headerSchema: z.ZodType<readonly string[]>;
   readonly rowSchema: z.ZodType<TParsed>;
   /**

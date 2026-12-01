@@ -17,7 +17,7 @@ import { clearStudentPlatformData } from "./support/platform-cleanup";
 test("live Codeforces link → worker stats → Updated; simulated 503 keeps values; live canary", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const { db, pool, env } = openOwnerDb();
   const user = await provisionUser(db, env.BETTER_AUTH_SECRET!, {
     email: `demo.cf.trace.${randomUUID()}@students.mirai.test`,
@@ -108,7 +108,9 @@ test("live Codeforces link → worker stats → Updated; simulated 503 keeps val
               .from(schema.platformSyncState)
               .where(eq(schema.platformSyncState.externalAccountId, account.id))
           )[0]?.status,
-        { timeout: 60_000 },
+        // The first live provider job in a fresh full-suite worker can include queue warm-up and
+        // provider backoff. Keep the gate live, but do not mistake that bounded delay for failure.
+        { timeout: 120_000 },
       )
       .toBe("ok");
     const jobs = await boss.findJobs("sync.codeforces.detail", {

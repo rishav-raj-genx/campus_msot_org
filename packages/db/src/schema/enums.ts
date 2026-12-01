@@ -95,3 +95,9 @@ export const syncStatus = pgEnum("sync_status", [
 
 /** plan.md §9.5 `coding_metrics_current.source`. */
 export const metricsSource = pgEnum("metrics_source", ["api", "manual"]);
+
+export const manualStatSubmissionStatus = pgEnum("manual_stat_submission_status", [
+  "pending",
+  "verified",
+  "rejected",
+]);

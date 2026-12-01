@@ -152,6 +152,7 @@ export async function runDryRunImport<
     .insert(importJob)
     .values({
       kind: contract.kind,
+      context: contract.context ?? {},
       campusId,
       createdBy: input.actorUserId,
       fileName,

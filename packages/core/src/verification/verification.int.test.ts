@@ -78,7 +78,8 @@ describe("verification queue, notification privacy and transactional decisions",
       const hq = await scopeFor(fixtures.sa.viewer, "work_items", "read", { db });
       expect(await listVerification(hq, {}, db)).toHaveLength(3);
       expect(await listVerification(hq, { campusId: campuses.J.id }, db)).toHaveLength(1);
-      expect(getQueueItemKinds()).toHaveLength(6);
+      expect(getQueueItemKinds().map((kind) => kind.key)).toContain("platform_stats");
+      expect(getQueueItemKinds()).toHaveLength(7);
       expect(VERIFICATION_LIST.defaults().sort).toEqual({ key: "submittedAt", dir: "asc" });
     }));
   it("commits decisions, private-safe notifications and ID-only jobs atomically, with own-only reads", () =>

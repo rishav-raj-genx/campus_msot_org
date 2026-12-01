@@ -12,12 +12,13 @@ import {
   primaryKey,
   smallint,
   text,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
 import { idColumn, timestamps, timestamptz } from "./columns";
-import { externalPlatform, metricsSource, syncStatus } from "./enums";
+import { externalPlatform, manualStatSubmissionStatus, metricsSource, syncStatus } from "./enums";
 import { externalAccount } from "./platforms";
 import { student } from "./students";
 
@@ -148,12 +149,78 @@ export const codingMetricsHistory = pgTable(
     capturedAt: timestamptz("captured_at").notNull(),
   },
   (t) => [
+    uniqueIndex("coding_metrics_history_weekly_key").on(t.studentId, t.platform, t.capturedAt),
     index("coding_metrics_history_student_platform_idx").on(
       t.studentId,
       t.platform,
       t.capturedAt.desc(),
     ),
     ...metricChecks("coding_metrics_history", t),
+  ],
+);
+
+export type ManualStatPayload =
+  | {
+      platform: "leetcode";
+      easy: number;
+      medium: number;
+      hard: number;
+      contestRating?: number;
+      contestsAttended?: number;
+      badge?: string;
+    }
+  | {
+      platform: "codechef";
+      rating: number;
+      highest: number;
+      contests: number;
+      solved: number;
+      stars: number;
+    }
+  | { platform: "gfg"; solved: number };
+
+/** Student-reported metrics awaiting a campus-scoped decision (plan.md §9.5, §12.4–12.6). */
+export const manualStatSubmission = pgTable(
+  "manual_stat_submission",
+  {
+    id: idColumn(),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => student.id),
+    externalAccountId: uuid("external_account_id")
+      .notNull()
+      .references(() => externalAccount.id),
+    platform: externalPlatform("platform").notNull(),
+    payload: jsonb("payload").$type<ManualStatPayload>().notNull(),
+    evidenceUrl: text("evidence_url").notNull(),
+    status: manualStatSubmissionStatus("status").notNull().default("pending"),
+    reviewedBy: uuid("reviewed_by").references(() => user.id),
+    reviewedAt: timestamptz("reviewed_at"),
+    reason: text("reason"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("manual_stat_submission_pending_student_platform_idx")
+      .on(t.studentId, t.platform)
+      .where(sql`${t.status} = 'pending'`),
+    index("manual_stat_submission_queue_idx").on(t.status, t.createdAt),
+    index("manual_stat_submission_account_idx").on(t.externalAccountId),
+    check(
+      "manual_stat_submission_platform_check",
+      sql`${t.platform} IN ('leetcode', 'codechef', 'gfg')`,
+    ),
+    check(
+      "manual_stat_submission_payload_check",
+      sql`jsonb_typeof(${t.payload}) = 'object' AND ${t.payload}->>'platform' = ${t.platform}::text`,
+    ),
+    check(
+      "manual_stat_submission_evidence_url_check",
+      sql`${t.evidenceUrl} ~ '^https://' AND char_length(${t.evidenceUrl}) <= 2048`,
+    ),
+    check(
+      "manual_stat_submission_review_check",
+      sql`(${t.status} = 'pending' AND ${t.reviewedBy} IS NULL AND ${t.reviewedAt} IS NULL AND ${t.reason} IS NULL) OR (${t.status} = 'verified' AND ${t.reviewedBy} IS NOT NULL AND ${t.reviewedAt} IS NOT NULL) OR (${t.status} = 'rejected' AND ${t.reviewedBy} IS NOT NULL AND ${t.reviewedAt} IS NOT NULL AND char_length(${t.reason}) BETWEEN 1 AND 1000)`,
+    ),
   ],
 );
 

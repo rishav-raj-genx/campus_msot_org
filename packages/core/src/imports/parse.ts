@@ -138,6 +138,7 @@ export function parseCsvWithContract<TParsed>(
   const [rawHeaderRow, ...dataRows] = records;
   const headers = (rawHeaderRow ?? []).map((cell) => cell.trim().toLowerCase());
 
+  options.assertHeaders?.(headers);
   const headerParsed = contract.headerSchema.safeParse(headers);
   if (!headerParsed.success) {
     const messages = Array.from(new Set(headerParsed.error.issues.map((i) => i.message)));
@@ -148,7 +149,7 @@ export function parseCsvWithContract<TParsed>(
     );
   }
 
-  options.assertHeaders?.(headerParsed.data);
+
 
   if (dataRows.length === 0) {
     throw new ImportFileRejectionError(

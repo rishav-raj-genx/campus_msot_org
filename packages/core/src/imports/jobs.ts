@@ -43,6 +43,7 @@ export type ImportActivationOutcome = "queued" | "sent" | "failed" | "rate_limit
 export interface ImportJobView {
   readonly id: string;
   readonly kind: string;
+  readonly context: Readonly<Record<string, unknown>>;
   readonly campusId: string;
   readonly campusLabel: string;
   readonly createdBy: string;
@@ -86,8 +87,20 @@ function assertImportReadScope(scope: Scope): void {
   }
 }
 
+function academicJobVisibility(scope: Scope) {
+  return scope.audience === "super_admin"
+    ? undefined
+    : and(
+        eq(importJob.kind, "students"),
+        sql`NOT (${importJob.summary}->'headers' ?| ARRAY['tenth_pct','twelfth_pct','cgpa','active_backlogs','attendance_pct'])`,
+      );
+}
 function jobInScope(scope: Scope, jobId: string) {
-  return and(eq(importJob.id, jobId), campusCondition(importJob.campusId, scope.campusIds));
+  return and(
+    eq(importJob.id, jobId),
+    campusCondition(importJob.campusId, scope.campusIds),
+    academicJobVisibility(scope),
+  );
 }
 
 function readSummary(raw: unknown): ImportJobSummary {
@@ -151,6 +164,7 @@ export async function getImportJob(
   return {
     id: job.id,
     kind: job.kind,
+    context: job.context,
     campusId: job.campusId,
     campusLabel: row.campusDisplayLabel ?? row.campusName,
     createdBy: job.createdBy,
@@ -264,6 +278,7 @@ export async function listRecentImportJobs(
       and(
         campusCondition(importJob.campusId, scope.campusIds),
         options.campusId ? eq(importJob.campusId, options.campusId) : undefined,
+        academicJobVisibility(scope),
       ),
     )
     .orderBy(desc(importJob.createdAt))
@@ -369,6 +384,17 @@ export async function confirmImportJob<
   }
 
   const summary = readSummary(job.summary);
+  contract.assertColumnsAllowed?.(scope, summary.headers);
+  if (canonicalJson(job.context) !== canonicalJson(contract.context ?? {}))
+    throw new NotFoundError("Import context mismatch.");
+  if (
+    (contract.rejectInvalidRows ||
+      summary.headers.some((h) =>
+        ["tenth_pct", "twelfth_pct", "cgpa", "active_backlogs", "attendance_pct"].includes(h),
+      )) &&
+    summary.rejectCount > 0
+  )
+    throw new RuleViolationError("Fix every rejected row and upload again before confirming.");
   const base = { jobId: job.id, campusId: job.campusId, summary };
 
   if (now.getTime() > job.expiresAt.getTime()) {
