@@ -1,3 +1,4 @@
+import { getAcademicRecord, type AcademicRecordView } from "@campus-msot/core/academics";
 import { scopeFor, type AuthenticatedViewer } from "@campus-msot/core/authz";
 import {
   getOwnMemberPreview,
@@ -10,6 +11,7 @@ import { getOwnManualStats, type OwnManualStatsItem } from "@campus-msot/core/ma
 import { getCodeforcesCard, type CodeforcesCardData } from "@campus-msot/core/sync";
 
 export interface ProfilePageData {
+  readonly academic: AcademicRecordView | null;
   readonly codeforces: CodeforcesCardData;
   readonly snapshot: OwnProfileSnapshot;
   readonly preview: MemberPreview;
@@ -25,5 +27,6 @@ export async function loadProfilePage(
   const preview = await getOwnMemberPreview(scope, db);
   const codeforces = await getCodeforcesCard(scope, snapshot.studentId, db);
   const manualStats = await getOwnManualStats(scope, db);
-  return { snapshot, preview, codeforces, manualStats };
+  const academic = await getAcademicRecord(scope, snapshot.studentId, db);
+  return { snapshot, preview, codeforces, manualStats, academic };
 }

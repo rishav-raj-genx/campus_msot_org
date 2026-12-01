@@ -26,6 +26,7 @@ import {
 } from "./input";
 
 export * from "./input";
+export * from "./read";
 
 /** Phase 16 consumes this committed-change description; no recompute is scheduled in Phase 15. */
 export interface AcademicChangeEvent {
@@ -207,7 +208,10 @@ export const saveAcademicGridAction = action<typeof saveAcademicSchema, Scope, A
     },
   },
   saveAcademicSchema,
-  async ({input,policy,tx,viewer}) => { if(!viewer.authenticated) throw new UnauthenticatedError(); return applyAcademicChanges(policy,input,viewer.userId,"grid",tx); }
+  async ({ input, policy, tx, viewer }) => {
+    if (!viewer.authenticated) throw new UnauthenticatedError();
+    return applyAcademicChanges(policy, input, viewer.userId, "grid", tx);
+  },
 );
 
 export const academicHistoryAction = action(
@@ -224,114 +228,120 @@ export const academicHistoryAction = action(
   async ({ policy, input, tx }) => getAcademicHistory(policy, input.studentId, tx),
 );
 
-export async function applyAcademicChanges(policy: Scope, rawInput: unknown, actorUserId: string, source: "grid" | "import", tx: Executor): Promise<AcademicSaveResult> {
- const input = saveAcademicSchema.parse(rawInput);
-    assertAcademicHqScope(policy);
+export async function applyAcademicChanges(
+  policy: Scope,
+  rawInput: unknown,
+  actorUserId: string,
+  source: "grid" | "import",
+  tx: Executor,
+): Promise<AcademicSaveResult> {
+  const input = saveAcademicSchema.parse(rawInput);
+  assertAcademicHqScope(policy);
 
-    const ids = input.rows.map((r) => r.studentId).sort();
-    await tx
-      .select({ id: schema.student.id })
-      .from(schema.student)
-      .where(inArray(schema.student.id, ids))
-      .orderBy(asc(schema.student.id))
-      .for("update");
-    const current = new Map(
-      (await getAcademicGrid(policy, input.context, tx)).map((r) => [r.studentId, r]),
-    );
-    const changedStudents: string[] = [];
-    let changedCells = 0;
-    for (const row of input.rows) {
-      const existing = current.get(row.studentId);
-      if (!existing)
-        throw new NotFoundError("Student is no longer in the selected campus and batch.");
-      const fields = ACADEMIC_COLUMNS[input.context.view];
-      if (
-        fields.some(
-          ({ key }) => canonicalAcademicValue(key, row.before[key] ?? "") !== existing.values[key],
-        )
+  const ids = input.rows.map((r) => r.studentId).sort();
+  await tx
+    .select({ id: schema.student.id })
+    .from(schema.student)
+    .where(inArray(schema.student.id, ids))
+    .orderBy(asc(schema.student.id))
+    .for("update");
+  const current = new Map(
+    (await getAcademicGrid(policy, input.context, tx)).map((r) => [r.studentId, r]),
+  );
+  const changedStudents: string[] = [];
+  let changedCells = 0;
+  for (const row of input.rows) {
+    const existing = current.get(row.studentId);
+    if (!existing)
+      throw new NotFoundError("Student is no longer in the selected campus and batch.");
+    const fields = ACADEMIC_COLUMNS[input.context.view];
+    if (
+      fields.some(
+        ({ key }) => canonicalAcademicValue(key, row.before[key] ?? "") !== existing.values[key],
       )
-        throw new ValidationError(
-          `Marks changed for ${existing.rollNo}. Reload and review before saving.`,
-        );
-      const changes = fields.filter(
-        ({ key }) => canonicalAcademicValue(key, row.values[key] ?? "") !== existing.values[key],
+    )
+      throw new ValidationError(
+        `Marks changed for ${existing.rollNo}. Reload and review before saving.`,
       );
-      if (!changes.length) continue;
-      const v = row.values;
-      const common = { studentId: row.studentId, updatedBy: actorUserId, updatedAt: new Date() };
-      if (input.context.view === "summary") {
-        const values = {
-          ...common,
-          tenthPct: v.tenthPct || null,
-          twelfthPct: v.twelfthPct || null,
-          cgpa: v.cgpa || null,
-          activeBacklogs: Number(v.activeBacklogs),
-          attendancePct: v.attendancePct || null,
-          asOf: new Date(),
-        };
-        await tx
-          .insert(schema.academicProfile)
-          .values(values)
-          .onConflictDoUpdate({ target: schema.academicProfile.studentId, set: values });
-      } else if (input.context.view === "semester") {
-        const values = {
-          ...common,
-          semesterNo: input.context.semesterNo,
-          sessionId: input.context.sessionId,
-          sgpa: v.sgpa!,
-        };
-        await tx
-          .insert(schema.semesterResult)
-          .values(values)
-          .onConflictDoUpdate({
-            target: [schema.semesterResult.studentId, schema.semesterResult.semesterNo],
-            set: values,
-          });
-      } else {
-        const t = schema.internalAssessment;
-        const values = {
-          ...common,
-          sessionId: input.context.sessionId,
-          semesterNo: input.context.semesterNo,
-          kind: input.context.kind,
-          sequence: input.context.sequence,
-          subject: input.context.subject || null,
-          score: v.score!,
-          maxScore: v.maxScore!,
-          heldOn: v.heldOn!,
-        };
-        await tx
-          .insert(t)
-          .values(values)
-          .onConflictDoUpdate({
-            target: [t.studentId, t.sessionId, t.semesterNo, t.kind, t.sequence, t.subject],
-            set: values,
-          });
-      }
-      for (const { key } of changes) {
-        await writeAudit(
-          {
-            actor: { kind: "user", userId: actorUserId },
-            action: `academic.${input.context.view}.${key}`,
-            entityType: "academic_cell",
-            entityId: row.studentId,
-            campusId: input.context.campusId,
-            before: { value: existing.values[key] || null },
-            after: { value: canonicalAcademicValue(key, v[key] ?? "") || null },
-            meta: {
-              student: row.studentId,
-              field: key,
-              editor: actorUserId,
-              at: new Date().toISOString(),
-              source,
-              context: input.context,
-            },
-          },
-          tx,
-        );
-        changedCells++;
-      }
-      changedStudents.push(row.studentId);
+    const changes = fields.filter(
+      ({ key }) => canonicalAcademicValue(key, row.values[key] ?? "") !== existing.values[key],
+    );
+    if (!changes.length) continue;
+    const v = row.values;
+    const common = { studentId: row.studentId, updatedBy: actorUserId, updatedAt: new Date() };
+    if (input.context.view === "summary") {
+      const values = {
+        ...common,
+        tenthPct: v.tenthPct || null,
+        twelfthPct: v.twelfthPct || null,
+        cgpa: v.cgpa || null,
+        activeBacklogs: Number(v.activeBacklogs),
+        attendancePct: v.attendancePct || null,
+        asOf: new Date(),
+      };
+      await tx
+        .insert(schema.academicProfile)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.academicProfile.studentId, set: values });
+    } else if (input.context.view === "semester") {
+      const values = {
+        ...common,
+        semesterNo: input.context.semesterNo,
+        sessionId: input.context.sessionId,
+        sgpa: v.sgpa!,
+      };
+      await tx
+        .insert(schema.semesterResult)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [schema.semesterResult.studentId, schema.semesterResult.semesterNo],
+          set: values,
+        });
+    } else {
+      const t = schema.internalAssessment;
+      const values = {
+        ...common,
+        sessionId: input.context.sessionId,
+        semesterNo: input.context.semesterNo,
+        kind: input.context.kind,
+        sequence: input.context.sequence,
+        subject: input.context.subject || null,
+        score: v.score!,
+        maxScore: v.maxScore!,
+        heldOn: v.heldOn!,
+      };
+      await tx
+        .insert(t)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [t.studentId, t.sessionId, t.semesterNo, t.kind, t.sequence, t.subject],
+          set: values,
+        });
     }
-    return { changedCells, change: { studentIds: changedStudents, source } };
+    for (const { key } of changes) {
+      await writeAudit(
+        {
+          actor: { kind: "user", userId: actorUserId },
+          action: `academic.${input.context.view}.${key}`,
+          entityType: "academic_cell",
+          entityId: row.studentId,
+          campusId: input.context.campusId,
+          before: { value: existing.values[key] || null },
+          after: { value: canonicalAcademicValue(key, v[key] ?? "") || null },
+          meta: {
+            student: row.studentId,
+            field: key,
+            editor: actorUserId,
+            at: new Date().toISOString(),
+            source,
+            context: input.context,
+          },
+        },
+        tx,
+      );
+      changedCells++;
+    }
+    changedStudents.push(row.studentId);
+  }
+  return { changedCells, change: { studentIds: changedStudents, source } };
 }

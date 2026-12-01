@@ -23,4 +23,8 @@ export const JOB_QUEUES = [
   "sync.github.student",
   "canary.github",
   "oss.reclassify",
+  "readiness.recompute.all",
+  "readiness.recompute.student",
+  "readiness.ranks",
+  "readiness.preview.all",
 ] as const;

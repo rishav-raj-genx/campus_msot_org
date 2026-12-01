@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { getAcademicRecord } from "@campus-msot/core/academics";
 import { scopeFor, NotFoundError } from "@campus-msot/core/authz";
 import { getStudentCodingDetail } from "@campus-msot/core/dal";
 import { getOssDetail } from "@campus-msot/core/oss";
@@ -8,6 +9,7 @@ import { listVerification } from "@campus-msot/core/verification";
 
 import type { Metadata } from "next";
 
+import { AcademicRecord } from "@/components/academics/academic-record";
 import { OssDetailView } from "@/components/oss/views";
 import { StudentCodingPanel } from "@/components/students/student-coding-panel";
 import { StudentDetailViewShell } from "@/components/students/student-detail-view";
@@ -56,6 +58,7 @@ export default async function HqStudentDetailPage({
     status: "all",
   });
   const coding = await getStudentCodingDetail(await scopeFor(viewer, "leaderboards", "read"), id);
+  const academic = await getAcademicRecord(await scopeFor(viewer, "academics", "read"), id);
 
   let oss: Awaited<ReturnType<typeof getOssDetail>> | null = null;
   try {
@@ -75,6 +78,7 @@ export default async function HqStudentDetailPage({
       handleConflicts={result.handleConflicts}
       isSelf={result.isSelf}
       codingPanel={<StudentCodingPanel cards={coding} />}
+      academicPanel={academic ? <AcademicRecord record={academic} hq /> : null}
       openSourcePanel={
         oss ? <OssDetailView data={oss} zone="hq" /> : <p>No active GitHub enrolment.</p>
       }

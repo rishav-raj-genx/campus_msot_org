@@ -35,7 +35,11 @@ describe("seed:prod-bootstrap (bootstrapSettings)", () => {
       const result = await bootstrapSettings(db);
       const after = await counts(db);
 
-      expect(result).toEqual({ settingsInserted: SETTING_KEYS.length, settingsKept: 0 });
+      expect(result).toEqual({
+        settingsInserted: SETTING_KEYS.length,
+        settingsKept: 0,
+        scoringConfigInserted: true,
+      });
       expect(after.student - before.student).toBe(0);
       expect(after.allowed_email_domain - before.allowed_email_domain).toBe(0);
       expect(after.campus - before.campus).toBe(0);
@@ -50,8 +54,16 @@ describe("seed:prod-bootstrap (bootstrapSettings)", () => {
       await setSetting(db, "leaderboard.studentScope", "campus");
       const first = await bootstrapSettings(db);
       const second = await bootstrapSettings(db);
-      expect(first).toEqual({ settingsInserted: SETTING_KEYS.length - 1, settingsKept: 1 });
-      expect(second).toEqual({ settingsInserted: 0, settingsKept: SETTING_KEYS.length });
+      expect(first).toEqual({
+        settingsInserted: SETTING_KEYS.length - 1,
+        settingsKept: 1,
+        scoringConfigInserted: true,
+      });
+      expect(second).toEqual({
+        settingsInserted: 0,
+        settingsKept: SETTING_KEYS.length,
+        scoringConfigInserted: false,
+      });
       expect((await counts(db)).system_setting).toBe(SETTING_KEYS.length);
       await expect(getSetting(db, "leaderboard.studentScope")).resolves.toBe("campus");
       await expect(getSetting(db, "exports.fileTtlHours")).resolves.toBe(24);

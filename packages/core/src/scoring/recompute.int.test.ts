@@ -1,0 +1,428 @@
+import { randomUUID } from "node:crypto";
+
+import { eq } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+
+import { schema, type Executor } from "@campus-msot/db";
+import {
+  makeBatch,
+  makeCampus,
+  makeExternalAccount,
+  makeSession,
+  makeStudent,
+  makeUser,
+} from "@campus-msot/db/test-fixtures";
+import { withRollback } from "@campus-msot/db/test-harness";
+
+import { DEFAULT_SCORING_CONFIG_V1 } from "./config";
+import { loadScoringInputs } from "./preview-inputs";
+import { recomputeRanks, recomputeStudent } from "./recompute";
+
+const asOf = "2026-12-01";
+
+async function setup(db: Executor) {
+  const campus = await makeCampus(db);
+  const batch = await makeBatch(db, campus.id);
+  const student = await makeStudent(db, campus.id, { status: "active" });
+  const user = await makeUser(db);
+  await db.insert(schema.enrolment).values({
+    studentId: student.id,
+    batchId: batch.id,
+    startsOn: "2026-01-01",
+    reason: "admission",
+    isActive: true,
+  });
+  await db
+    .insert(schema.scoringConfigVersion)
+    .values({ version: 1, status: "active", config: DEFAULT_SCORING_CONFIG_V1 })
+    .onConflictDoNothing({ target: schema.scoringConfigVersion.version });
+  return { campus, batch, student, user };
+}
+
+describe("loadScoringInputs verified-only rules", () => {
+  it("accepts official current-session MST/UT and latest assessment with frozen maximum", () =>
+    withRollback(async (db) => {
+      const { student, user } = await setup(db);
+      const oldSession = await makeSession(db);
+      const currentSession = await makeSession(db, { isCurrent: true });
+      await db.insert(schema.batchSessionYear).values({
+        batchId: (
+          await db
+            .select({ id: schema.enrolment.batchId })
+            .from(schema.enrolment)
+            .where(eq(schema.enrolment.studentId, student.id))
+        )[0]!.id,
+        sessionId: currentSession.id,
+        yearOfStudy: 2,
+      });
+      await db
+        .insert(schema.academicProfile)
+        .values({ studentId: student.id, cgpa: "8.20", activeBacklogs: 1, updatedBy: user.id });
+      const internal = {
+        studentId: student.id,
+        semesterNo: 1,
+        kind: "MST",
+        sequence: 1,
+        subject: "DBMS",
+        score: "8",
+        maxScore: "10",
+        heldOn: "2026-11-01",
+        updatedBy: user.id,
+      };
+      await db.insert(schema.internalAssessment).values([
+        { ...internal, sessionId: oldSession.id },
+        { ...internal, sessionId: currentSession.id, score: "7" },
+      ]);
+      const [type] = await db
+        .insert(schema.assessmentType)
+        .values({ code: "dbms", name: "DBMS", maxScore: "100", scoreArea: "cs_fundamentals" })
+        .onConflictDoNothing({ target: schema.assessmentType.code })
+        .returning();
+      const typeId =
+        type?.id ??
+        (
+          await db
+            .select({ id: schema.assessmentType.id })
+            .from(schema.assessmentType)
+            .where(eq(schema.assessmentType.code, "dbms"))
+        )[0]!.id;
+      await db.insert(schema.assessmentScore).values([
+        {
+          studentId: student.id,
+          assessmentTypeId: typeId,
+          assessedOn: "2026-10-01",
+          score: "30",
+          maxScoreAtEntry: "40",
+          evaluatorUserId: user.id,
+        },
+        {
+          studentId: student.id,
+          assessmentTypeId: typeId,
+          assessedOn: "2026-11-01",
+          score: "20",
+          maxScoreAtEntry: "40",
+          evaluatorUserId: user.id,
+        },
+      ]);
+      const inputs = await loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db);
+      expect(inputs).toMatchObject({
+        year: 2,
+        cgpa: 8.2,
+        activeBacklogs: 1,
+        mstUtRecords: [{ score: 7, maxAtEntry: 10 }],
+        assessments: { dbms: { score: 20, maxAtEntry: 40 } },
+      });
+    }));
+
+  it("requires matching provenance and sync state for platform stats", () =>
+    withRollback(async (db) => {
+      const { student, user } = await setup(db);
+      const account = await makeExternalAccount(db, student.id, {
+        platform: "leetcode",
+        profileUrl: "https://leetcode.com/u/test-user/",
+      });
+      await db
+        .insert(schema.platformSyncState)
+        .values({ externalAccountId: account.id, status: "manual_pending" });
+      await db.insert(schema.codingMetricsCurrent).values({
+        studentId: student.id,
+        platform: "leetcode",
+        solvedEasy: 20,
+        solvedMedium: 10,
+        solvedHard: 2,
+        rating: 1600,
+        source: "manual",
+        verifiedBy: user.id,
+        asOf: new Date(asOf),
+      });
+      const read = () => loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db);
+      expect((await read()).leetcode.state).toBe("manual_pending");
+      await db
+        .update(schema.platformSyncState)
+        .set({ status: "manual_verified" })
+        .where(eq(schema.platformSyncState.externalAccountId, account.id));
+      expect((await read()).leetcode.state).toBe("manual_verified");
+      await db
+        .update(schema.platformSyncState)
+        .set({ status: "ok" })
+        .where(eq(schema.platformSyncState.externalAccountId, account.id));
+      expect((await read()).leetcode.state).toBe("failed");
+      await db
+        .update(schema.codingMetricsCurrent)
+        .set({ source: "api", verifiedBy: null })
+        .where(eq(schema.codingMetricsCurrent.studentId, student.id));
+      expect((await read()).leetcode.state).toBe("api_ok");
+      await db
+        .update(schema.platformSyncState)
+        .set({ status: "stale" })
+        .where(eq(schema.platformSyncState.externalAccountId, account.id));
+      expect((await read()).leetcode.state).toBe("api_stale");
+      await db
+        .update(schema.codingMetricsCurrent)
+        .set({ solvedHard: null })
+        .where(eq(schema.codingMetricsCurrent.studentId, student.id));
+      expect((await read()).leetcode.state).toBe("failed");
+    }));
+
+  it("counts only verified current-version work with reviewer controls", () =>
+    withRollback(async (db) => {
+      const { campus, student, user } = await setup(db);
+      const verified = await db
+        .insert(schema.workItem)
+        .values({
+          studentId: student.id,
+          campusId: campus.id,
+          kind: "project",
+          status: "pending",
+          title: "Verified project",
+        })
+        .returning();
+      const draft = await db
+        .insert(schema.workItem)
+        .values({
+          studentId: student.id,
+          campusId: campus.id,
+          kind: "project",
+          status: "draft",
+          title: "Draft project",
+        })
+        .returning();
+      for (const item of [...verified, ...draft])
+        await db.insert(schema.project).values({
+          workItemId: item.id,
+          shortDesc: "Test",
+          longDesc: "Test",
+          category: "personal",
+          role: "Developer",
+          techTags: [],
+          liveUrl: "https://example.test/app",
+        });
+      await db.insert(schema.workReview).values({
+        workItemId: verified[0]!.id,
+        itemVersion: 1,
+        reviewerUserId: user.id,
+        decision: "verified",
+        mentorRating: 4,
+        liveLinkOk: true,
+        realUsersConfirmed: false,
+      });
+      await db
+        .update(schema.workItem)
+        .set({ status: "verified", verifiedAt: new Date(asOf) })
+        .where(eq(schema.workItem.id, verified[0]!.id));
+      const [program] = await db.insert(schema.workItem).values({ studentId: student.id, campusId: campus.id, kind: "oss_program", status: "pending", title: "GSoC" }).returning();
+      const [hackathon] = await db.insert(schema.workItem).values({ studentId: student.id, campusId: campus.id, kind: "hackathon", status: "pending", title: "Hackathon" }).returning();
+      await db.insert(schema.ossProgram).values({ workItemId: program!.id, program: "gsoc", year: 2026, org: "Test Org", proofUrl: "https://example.test/gsoc" });
+      await db.insert(schema.hackathonEntry).values({ workItemId: hackathon!.id, eventName: "Test Hackathon", organiser: "Test Org", level: "national", result: "finalist", eventDate: asOf, proofUrl: "https://example.test/hackathon" });
+      for (const item of [program!, hackathon!]) {
+        await db.insert(schema.workReview).values({ workItemId: item.id, itemVersion: 1, reviewerUserId: user.id, decision: "verified" });
+        await db.update(schema.workItem).set({ status: "verified", verifiedAt: new Date(asOf) }).where(eq(schema.workItem.id, item.id));
+      }
+      const inputs = await loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db);
+      expect(inputs.projects).toEqual([
+        { mentorRating: 4, liveLinkOk: true, realUsersConfirmed: false },
+      ]);
+      expect(inputs.verifiedOssPrograms).toEqual(["gsoc"]);
+      expect(inputs.verifiedHackathons).toEqual([{ level: "national", result: "finalist" }]);
+      await db
+        .update(schema.workItem)
+        .set({ archivedAt: new Date() })
+        .where(eq(schema.workItem.id, verified[0]!.id));
+      expect(
+        (await loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db)).projects,
+      ).toEqual([]);
+    }));
+
+  it("AC-OSS-04 counts only qualifying, merged, external, verified-account PRs", () =>
+    withRollback(async (db) => {
+      const { student } = await setup(db);
+      const account = await makeExternalAccount(db, student.id, {
+        platform: "github",
+        handle: "verified-author",
+        handleNormalized: "verified-author",
+        profileUrl: "https://github.com/verified-author",
+        platformUserId: "100",
+        ownershipVerifiedAt: new Date(asOf),
+      });
+      const [externalOwner] = await db
+        .insert(schema.ghOwner)
+        .values({
+          githubId: "200",
+          login: "external-org",
+          type: "Organization",
+          htmlUrl: "https://github.com/external-org",
+        })
+        .returning();
+      const [selfOwner] = await db
+        .insert(schema.ghOwner)
+        .values({
+          githubId: "100",
+          login: "verified-author",
+          type: "User",
+          htmlUrl: "https://github.com/verified-author",
+        })
+        .returning();
+      const [externalRepo] = await db
+        .insert(schema.ghRepository)
+        .values({
+          githubId: "300",
+          ownerId: externalOwner!.id,
+          fullName: "external-org/repo",
+          isFork: false,
+          htmlUrl: "https://github.com/external-org/repo",
+        })
+        .returning();
+      const [selfRepo] = await db
+        .insert(schema.ghRepository)
+        .values({
+          githubId: "301",
+          ownerId: selfOwner!.id,
+          fullName: "verified-author/repo",
+          isFork: false,
+          htmlUrl: "https://github.com/verified-author/repo",
+        })
+        .returning();
+      const base = {
+        externalAccountId: account.id,
+        studentId: student.id,
+        authorGithubId: "100",
+        authorLogin: "verified-author",
+        number: 1,
+        title: "PR",
+        htmlUrl: "https://github.com/external-org/repo/pull/1",
+        state: "closed" as const,
+        mergedAt: new Date(asOf),
+        ghCreatedAt: new Date(asOf),
+        ghUpdatedAt: new Date(asOf),
+        isDraft: false,
+        lastSyncedAt: new Date(asOf),
+        qualifying: true,
+      };
+      await db.insert(schema.ghPullRequest).values([
+        { ...base, githubId: "401", nodeId: "PR401", repositoryId: externalRepo!.id },
+        {
+          ...base,
+          githubId: "402",
+          nodeId: "PR402",
+          repositoryId: externalRepo!.id,
+          mergedAt: null,
+        },
+        { ...base, githubId: "403", nodeId: "PR403", repositoryId: selfRepo!.id },
+        {
+          ...base,
+          githubId: "404",
+          nodeId: "PR404",
+          repositoryId: externalRepo!.id,
+          disqualifyReason: "admin_disqualified",
+          disqualifiedBy: (await makeUser(db)).id,
+          adminReason: "Excluded",
+        },
+        {
+          ...base,
+          githubId: "405",
+          nodeId: "PR405",
+          repositoryId: externalRepo!.id,
+          qualifying: false,
+        },
+      ]);
+      const read = () => loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db);
+      expect((await read()).mergedExternalVerified).toBe(1);
+      await db
+        .update(schema.externalAccount)
+        .set({ ownershipVerifiedAt: null })
+        .where(eq(schema.externalAccount.id, account.id));
+      expect((await read()).mergedExternalVerified).toBe(0);
+    }));
+});
+
+describe("recomputation and ranks", () => {
+  it("short-circuits unchanged input hash and writes after an official input change", () =>
+    withRollback(async (db) => {
+      const { student, user } = await setup(db);
+      const first = await recomputeStudent(student.id, asOf, db, false);
+      expect(first.changed).toBe(true);
+      const [row] = await db
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, student.id));
+      const second = await recomputeStudent(student.id, asOf, db, false);
+      expect(second).toMatchObject({ changed: false, inputHash: first.inputHash });
+      const [same] = await db
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, student.id));
+      expect(same?.computedAt).toEqual(row?.computedAt);
+      await db
+        .insert(schema.academicProfile)
+        .values({ studentId: student.id, cgpa: "8", updatedBy: user.id });
+      const third = await recomputeStudent(student.id, asOf, db, false);
+      expect(third.changed).toBe(true);
+      expect(third.inputHash).not.toBe(first.inputHash);
+    }));
+
+  it("uses competition ranks across batch, campus, MSOT and year; excludes inactive students", () =>
+    withRollback(async (db) => {
+      const { campus, batch, student } = await setup(db);
+      const otherCampus = await makeCampus(db);
+      const otherBatch = await makeBatch(db, otherCampus.id);
+      const session = await makeSession(db, { isCurrent: true });
+      await db.insert(schema.batchSessionYear).values([
+        { batchId: batch.id, sessionId: session.id, yearOfStudy: 2 },
+        { batchId: otherBatch.id, sessionId: session.id, yearOfStudy: 2 },
+      ]);
+      const second = await makeStudent(db, campus.id, { status: "active" });
+      const third = await makeStudent(db, campus.id, { status: "active" });
+      const fourth = await makeStudent(db, otherCampus.id, { status: "active" });
+      const inactive = await makeStudent(db, campus.id, { status: "inactive" });
+      for (const row of [second, third, fourth, inactive])
+        await db.insert(schema.enrolment).values({
+          studentId: row.id,
+          batchId: row.id === fourth.id ? otherBatch.id : batch.id,
+          startsOn: "2026-01-01",
+          reason: "admission",
+          isActive: true,
+        });
+      const [config] = await db
+        .select()
+        .from(schema.scoringConfigVersion)
+        .where(eq(schema.scoringConfigVersion.status, "active"));
+      const scores = [80, 80, 70, 90, 100];
+      for (const [index, row] of [student, second, third, fourth, inactive].entries()) {
+        await db.insert(schema.readinessScoreCurrent).values({
+          studentId: row.id,
+          configVersionId: config!.id,
+          total: scores[index]!.toFixed(1),
+          academics: "0",
+          dsa: "0",
+          projectsGithub: "0",
+          csFundamentals: "0",
+          openSource: "0",
+          hackathons: "0",
+          communicationAptitude: "0",
+          category: "Ready",
+          explanation: {},
+          inputHash: randomUUID(),
+        });
+      }
+      expect(await recomputeRanks(db)).toBe(5);
+      const rows = await db.select().from(schema.readinessScoreCurrent);
+      const byId = (id: string) => rows.find((row) => row.studentId === id)!;
+      expect(byId(fourth.id)).toMatchObject({ msotRank: 1, msotSize: 4, msotYearRank: 1 });
+      expect(byId(student.id)).toMatchObject({
+        batchRank: 1,
+        batchSize: 3,
+        campusRank: 1,
+        campusSize: 3,
+        msotRank: 2,
+        msotYearRank: 2,
+      });
+      expect(byId(second.id)).toMatchObject({ batchRank: 1, msotRank: 2, msotYearRank: 2 });
+      expect(byId(third.id)).toMatchObject({ batchRank: 3, msotRank: 4, msotYearRank: 4 });
+      expect(byId(inactive.id)).toMatchObject({
+        batchRank: null,
+        campusRank: null,
+        msotRank: null,
+        msotYearRank: null,
+      });
+    }));
+});

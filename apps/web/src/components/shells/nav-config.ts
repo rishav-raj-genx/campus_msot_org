@@ -82,6 +82,20 @@ export const MEMBER_NAV: readonly NavItem[] = [
 
 export const ADMIN_NAV: readonly NavItem[] = [
   {
+    id: "readiness-config",
+    label: "Readiness configuration",
+    href: "/admin/readiness/config",
+    status: "live",
+    deliveredBy: "Phase 16",
+  },
+  {
+    id: "assessments",
+    label: "Assessments",
+    href: "/admin/assessments",
+    status: "live",
+    deliveredBy: "Phase 15",
+  },
+  {
     id: "rankings",
     label: "Rankings",
     href: "/admin/rankings/leetcode",
@@ -128,6 +142,20 @@ export const ADMIN_NAV: readonly NavItem[] = [
 ];
 
 export const HQ_NAV: readonly NavItem[] = [
+  {
+    id: "readiness-config",
+    label: "Readiness configuration",
+    href: "/hq/readiness/config",
+    status: "live",
+    deliveredBy: "Phase 16",
+  },
+  {
+    id: "assessments",
+    label: "Assessments",
+    href: "/hq/assessments",
+    status: "live",
+    deliveredBy: "Phase 15",
+  },
   {
     id: "academics",
     label: "Academics",

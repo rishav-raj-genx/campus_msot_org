@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { Metadata } from "next";
 
+import { AcademicRecord } from "@/components/academics/academic-record";
 import { CodeforcesCard } from "@/components/profile/codeforces-card";
 import { ManualStatsCard } from "@/components/profile/manual-stats-card";
 import { MemberPreviewCard } from "@/components/profile/member-preview-card";
@@ -27,7 +28,9 @@ interface ProfilePageProps {
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const access = await checkMemberZoneAccess("/app/me/profile");
   if (!access.allowed) return null;
-  const { snapshot, preview, codeforces, manualStats } = await loadProfilePage(access.data.viewer);
+  const { snapshot, preview, codeforces, manualStats, academic } = await loadProfilePage(
+    access.data.viewer,
+  );
   const params = await searchParams;
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -52,6 +55,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       <CodeforcesCard data={codeforces} />
       <ManualStatsCard accounts={manualStats} />
       <ProfileEditor snapshot={snapshot} />
+      {academic && <AcademicRecord record={academic} own />}
       <section id="member-preview" aria-labelledby="preview-heading" className="scroll-mt-6">
         <h2 id="preview-heading" className="mb-2 text-xl font-semibold">
           Preview as other students see you

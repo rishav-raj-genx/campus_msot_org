@@ -12,6 +12,7 @@ export function StudentDetailTabs({
   initial,
   profilePanel,
   codingPanel,
+  academicPanel,
   activityPanel,
   openSourcePanel,
   workPanels,
@@ -19,15 +20,17 @@ export function StudentDetailTabs({
   readonly initial: StudentDetailTab;
   readonly profilePanel: ReactNode;
   readonly codingPanel?: ReactNode;
+  readonly academicPanel?: ReactNode;
   readonly activityPanel: ReactNode;
   readonly openSourcePanel?: ReactNode;
   readonly workPanels?: { work: ReactNode; achievements: ReactNode; certificates: ReactNode };
 }) {
   return (
-    <Tabs defaultValue={initial}>
+    <Tabs defaultValue={initial === "academics" && !academicPanel ? "profile" : initial}>
       <TabsList aria-label="Student record sections">
         <TabsTrigger value="profile">Profile &amp; Roster</TabsTrigger>
         <TabsTrigger value="coding">Coding</TabsTrigger>
+        {academicPanel && <TabsTrigger value="academics">Academic summary</TabsTrigger>}
         <TabsTrigger value="activity">Activity</TabsTrigger>
         <TabsTrigger value="open-source">Open Source</TabsTrigger>
         <TabsTrigger value="work">Work</TabsTrigger>
@@ -36,6 +39,7 @@ export function StudentDetailTabs({
       </TabsList>
       <TabsContent value="profile">{profilePanel}</TabsContent>
       <TabsContent value="coding">{codingPanel ?? "No coding data available."}</TabsContent>
+      {academicPanel && <TabsContent value="academics">{academicPanel}</TabsContent>}
       <TabsContent value="activity">{activityPanel}</TabsContent>
       <TabsContent value="open-source">
         {openSourcePanel ?? "No GitHub data available."}

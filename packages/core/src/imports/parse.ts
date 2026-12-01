@@ -149,8 +149,6 @@ export function parseCsvWithContract<TParsed>(
     );
   }
 
-
-
   if (dataRows.length === 0) {
     throw new ImportFileRejectionError(
       "no_data_rows",

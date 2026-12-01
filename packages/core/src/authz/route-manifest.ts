@@ -19,6 +19,38 @@ export interface RouteManifestEntry {
  */
 export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
   {
+    key: "route.hq.readiness_config",
+    pattern: "/hq/readiness/config",
+    samplePath: "/hq/readiness/config",
+    zone: "hq",
+    module: "readiness",
+    appFile: "hq/readiness/config/page.tsx",
+  },
+  {
+    key: "route.admin.readiness_config",
+    pattern: "/admin/readiness/config",
+    samplePath: "/admin/readiness/config",
+    zone: "admin",
+    module: "readiness",
+    appFile: "admin/readiness/config/page.tsx",
+  },
+  {
+    key: "route.hq.assessments",
+    pattern: "/hq/assessments",
+    samplePath: "/hq/assessments",
+    zone: "hq",
+    module: "assessments",
+    appFile: "hq/assessments/page.tsx",
+  },
+  {
+    key: "route.admin.assessments",
+    pattern: "/admin/assessments",
+    samplePath: "/admin/assessments",
+    zone: "admin",
+    module: "assessments",
+    appFile: "admin/assessments/page.tsx",
+  },
+  {
     key: "route.hq.academics.import",
     pattern: "/hq/academics/import",
     samplePath: "/hq/academics/import",

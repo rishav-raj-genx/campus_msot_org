@@ -68,6 +68,7 @@ export function StudentDetailViewShell({
   initialTab,
   savedKey,
   codingPanel,
+  academicPanel,
   openSourcePanel,
   workPanels,
 }: {
@@ -83,6 +84,7 @@ export function StudentDetailViewShell({
   readonly initialTab: StudentDetailTab;
   readonly savedKey?: string;
   readonly codingPanel?: ReactNode;
+  readonly academicPanel?: ReactNode;
   readonly openSourcePanel?: ReactNode;
   readonly workPanels?: { work: ReactNode; achievements: ReactNode; certificates: ReactNode };
 }) {
@@ -367,6 +369,7 @@ export function StudentDetailViewShell({
         initial={initialTab}
         profilePanel={profilePanel}
         codingPanel={codingPanel}
+        academicPanel={academicPanel}
         activityPanel={activityPanel}
         openSourcePanel={openSourcePanel}
         workPanels={workPanels}

@@ -46,6 +46,10 @@ describe("nav config", () => {
     const liveIds = new Set(["sign-in", "practice", "about", "help", "privacy", "terms"]);
     // Phase 6 ships /app; Phase 7 ships HQ structure/admins/settings; Phase 8 ships student lists.
     const liveHrefs = new Set([
+      "/admin/readiness/config",
+      "/hq/readiness/config",
+      "/admin/assessments",
+      "/hq/assessments",
       "/hq/academics",
       "/admin/verification",
       "/admin/rankings/leetcode",
@@ -97,6 +101,8 @@ describe("nav config", () => {
     const items = [live("a", "/admin/students"), ...ADMIN_NAV];
     expect(visibleNav(items).map((i) => i.id)).toEqual([
       "a",
+      "readiness-config",
+      "assessments",
       "rankings",
       "open-source",
       "students",

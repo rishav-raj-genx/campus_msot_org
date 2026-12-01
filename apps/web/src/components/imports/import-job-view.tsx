@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ImportJobRowView, ImportJobView, ImportRowAction } from "@campus-msot/core/imports";
 
 import { AcademicImportConfirmForm } from "@/components/academics/academic-import-form";
+import { AssessmentImportConfirm } from "@/components/assessments/assessment-grid";
 import { ImportConfirmForm, ImportSendActivationsForm } from "@/components/imports/import-forms";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState, StatTile } from "@/components/ui/feedback";
@@ -43,17 +44,21 @@ function SavedNotice({
   saved,
   emails,
   academic,
+  assessment,
 }: {
   saved?: string;
   emails?: string;
   academic: boolean;
+  assessment: boolean;
 }) {
   if (saved === "applied") {
     return (
       <Notice>
-        {academic
-          ? "Import applied. Academic records have been updated."
-          : "Import applied. The roster now has the new and updated students."}
+        {assessment
+          ? "Import applied. Assessment scores have been updated."
+          : academic
+            ? "Import applied. Academic records have been updated."
+            : "Import applied. The roster now has the new and updated students."}
         {emails === "queued"
           ? " Activation emails are queued. Refresh to see delivery outcomes."
           : null}
@@ -131,7 +136,7 @@ export function ImportJobView({
   readonly saved?: string;
   readonly emails?: string;
 }) {
-  const academic = job.kind === "academics";
+  const academic = job.kind !== "students";
   const base = `/${zone}/imports/${job.id}`;
   const s = job.summary;
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
@@ -153,7 +158,13 @@ export function ImportJobView({
           </Link>{" "}
           /{" "}
           <Link
-            href={academic ? "/hq/academics/import" : `/${zone}/students/import`}
+            href={
+              job.kind === "assessments"
+                ? `/${zone}/assessments`
+                : academic
+                  ? "/hq/academics/import"
+                  : `/${zone}/students/import`
+            }
             className="underline"
           >
             Import
@@ -167,7 +178,12 @@ export function ImportJobView({
         </p>
       </div>
 
-      <SavedNotice saved={saved} emails={emails} academic={academic} />
+      <SavedNotice
+        saved={saved}
+        emails={emails}
+        academic={academic}
+        assessment={job.kind === "assessments"}
+      />
       {job.status === "failed" || job.status === "expired" ? (
         <Notice tone="warning">{job.failureReason ?? "This import was not applied."}</Notice>
       ) : null}
@@ -194,8 +210,7 @@ export function ImportJobView({
         {job.status === "validated" ? (
           academic && s.rejectCount > 0 ? (
             <Notice tone="warning">
-              Fix every rejected row and upload again. No academic rows can be applied from this
-              file.
+              Fix every rejected row and upload again. No records can be applied from this file.
             </Notice>
           ) : applicable > 0 ? (
             <>
@@ -204,7 +219,9 @@ export function ImportJobView({
                 {applicable} new and updated rows in one step. If anything fails, nothing is
                 changed. Rejected rows are never applied: fix them in your file and upload it again.
               </p>
-              {academic ? (
+              {job.kind === "assessments" ? (
+                <AssessmentImportConfirm jobId={job.id} zone={zone} />
+              ) : academic ? (
                 <AcademicImportConfirmForm jobId={job.id} />
               ) : (
                 <ImportConfirmForm zone={zone} jobId={job.id} createCount={s.createCount} />

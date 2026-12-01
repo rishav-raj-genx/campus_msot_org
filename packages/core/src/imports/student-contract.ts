@@ -15,6 +15,7 @@ import {
   normalizeEmail,
   normalizeRollNo,
 } from "../auth";
+import { ForbiddenError } from "../authz";
 import { correctStudentHandle } from "../dal/external-accounts";
 import { RuleViolationError } from "../dal/rules";
 import { createStudent, updateStudent } from "../dal/student-management";
@@ -184,8 +185,7 @@ function canUsePhone(scope: Scope): boolean {
  */
 export function assertStudentImportColumnsAllowed(scope: Scope, headers: readonly string[]): void {
   if (scope.audience !== "super_admin" && headers.some((h) => ACADEMIC_SET.has(h)))
-    throw new ImportFileRejectionError(
-      "column_not_permitted",
+    throw new ForbiddenError(
       "Academic columns are Super Admin only. Remove academic columns and upload again.",
     );
   if (headers.includes("phone") && !canUsePhone(scope)) {
@@ -1681,10 +1681,7 @@ async function diffStudentImportRowsWithAcademics(
     )
       return row;
     if (ctx.scope.audience !== "super_admin")
-      throw new ImportFileRejectionError(
-        "column_not_permitted",
-        "Academic columns are Super Admin only.",
-      );
+      throw new ForbiddenError("Academic columns are Super Admin only.");
     const record = row.targetStudentId ? academicById.get(row.targetStudentId) : undefined;
     const before: AcademicValues = {
       tenthPct: record?.tenthPct ?? "",

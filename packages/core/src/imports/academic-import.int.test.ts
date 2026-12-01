@@ -100,13 +100,11 @@ describe("academic CSV import", () => {
       ).toBe("applied");
       const contract = createAcademicImportContract(w.options);
       const preview = await runDryRunImport(w.scope, contract, w.input, db);
-      await db
-        .insert(schema.academicProfile)
-        .values({
-          studentId: w.fixtures.stuG1.studentId!,
-          updatedBy: w.input.actorUserId,
-          cgpa: "7",
-        });
+      await db.insert(schema.academicProfile).values({
+        studentId: w.fixtures.stuG1.studentId!,
+        updatedBy: w.input.actorUserId,
+        cgpa: "7",
+      });
       expect(
         (
           await confirmImportJob(

@@ -90,9 +90,15 @@ function assertImportReadScope(scope: Scope): void {
 function academicJobVisibility(scope: Scope) {
   return scope.audience === "super_admin"
     ? undefined
-    : and(
-        eq(importJob.kind, "students"),
-        sql`NOT (${importJob.summary}->'headers' ?| ARRAY['tenth_pct','twelfth_pct','cgpa','active_backlogs','attendance_pct'])`,
+    : or(
+        and(
+          eq(importJob.kind, "students"),
+          sql`NOT (${importJob.summary}->'headers' ?| ARRAY['tenth_pct','twelfth_pct','cgpa','active_backlogs','attendance_pct'])`,
+        ),
+        and(
+          eq(importJob.kind, "assessments"),
+          sql`COALESCE((SELECT value = 'true'::jsonb FROM system_setting WHERE key = 'assessments.campusAdminEntry'), true)`,
+        ),
       );
 }
 function jobInScope(scope: Scope, jobId: string) {

@@ -15,6 +15,7 @@ import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { getAcademicRecord } from "@campus-msot/core/academics";
 import {
   ACTION_REGISTRY,
   ForbiddenError,
@@ -50,6 +51,8 @@ import { getPublicCampusBySlug, getStudentById, listStudents } from "@campus-mso
 import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
 import { ACADEMIC_ACTION_PROBES } from "./academic-probes";
+import { ASSESSMENT_ACTION_PROBES } from "./assessment-probes";
+import { ACADEMIC_FORBIDDEN_KEYS } from "./authz.matrix";
 import {
   AUTHZ_MATRIX,
   assertMatrixCoverage,
@@ -76,6 +79,7 @@ import {
 } from "./import-probes";
 import { JOB_ACTION_PROBES } from "./jobs-probes";
 import { ONBOARDING_ACTION_PROBES } from "./onboarding-probes";
+import { SCORING_ACTION_PROBES } from "./scoring-probes";
 import { STUDENT_ACTION_PROBES } from "./student-probes";
 import { WORK_ACTION_PROBES } from "./work-probes";
 
@@ -138,6 +142,8 @@ import { proxy } from "@/proxy";
 const ACTION_PROBES: Readonly<Record<string, Probe>> = {
   ...WORK_ACTION_PROBES,
   ...ACADEMIC_ACTION_PROBES,
+  ...ASSESSMENT_ACTION_PROBES,
+  ...SCORING_ACTION_PROBES,
   ...CODEFORCES_ACTION_PROBES,
   ...GITHUB_ACTION_PROBES,
   ...HQ_ACTION_PROBES,
@@ -231,6 +237,7 @@ async function runActionProbe(
     return "allow";
   } catch (error) {
     if (error instanceof ForbiddenError || error instanceof UnauthenticatedError) return "deny";
+    if (error instanceof NotFoundError) return "404";
     throw new Error(`${label}: probe failed with a non-authorization error`, { cause: error });
   }
 }
@@ -451,6 +458,63 @@ async function assertRouteExecution(
 }
 
 describe("Authorization Matrix Harness (Prompt 5.5)", () => {
+  it("15.5: academic forbiddenKeys are enforced on live DAL payloads for every audience", () =>
+    withAuthzRollback(async (tx) => {
+      const world = await seedAuthzFixtures(tx);
+      const studentId = world.fixtures.stuG1.studentId!;
+      await tx.insert(schema.academicProfile).values({
+        studentId,
+        cgpa: "8.25",
+        tenthPct: "73",
+        twelfthPct: "87",
+        activeBacklogs: 2,
+        attendancePct: "91",
+        updatedBy: world.fixtures.sa.viewer.userId!,
+      });
+      for (const id of AUTHZ_FIXTURE_IDS) {
+        const entry = world.fixtures[id];
+        if (["anon", "stuG2", "stuG3", "stuJ1", "caJ"].includes(id)) {
+          await expect(
+            (async () =>
+              getAcademicRecord(
+                await scopeFor(entry.viewer, "academics", "read", { db: tx }),
+                studentId,
+                tx,
+              ))(),
+          ).rejects.toBeDefined();
+          continue;
+        }
+        const scope = await scopeFor(entry.viewer, "academics", "read", { db: tx });
+        const result = await getAcademicRecord(scope, studentId, tx);
+        assertNoForbiddenKeys(
+          result,
+          ACADEMIC_FORBIDDEN_KEYS[scope.audience],
+          `academic record (${id})`,
+        );
+        if (id === "presG") expect(result).toBeNull();
+        else expect(result).toHaveProperty("cgpa", "8.25");
+      }
+      for (const id of ["caG", "presG"] as const) {
+        const before = await tx.select().from(schema.academicProfile);
+        await expect(
+          uploadStudentImportAction(
+            {
+              campusId: world.campuses.G.id,
+              fileName: "academic.csv",
+              bytes: new TextEncoder().encode(
+                `roll_no,cgpa\n${world.fixtures.stuG1.viewer.student!.rollNo},9\n`,
+              ),
+            },
+            {
+              db: tx,
+              headers: new Headers(),
+              getViewer: () => Promise.resolve(world.fixtures[id].viewer),
+            },
+          ),
+        ).rejects.toMatchObject({ status: 403 });
+        expect(await tx.select().from(schema.academicProfile)).toEqual(before);
+      }
+    }));
   it("My Work loaders hide peer submissions and private review fields from every student", () =>
     withAuthzRollback(async (tx) => {
       const { fixtures } = await seedAuthzFixtures(tx);

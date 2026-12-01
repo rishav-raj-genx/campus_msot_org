@@ -185,7 +185,93 @@ const ME_API_AUTHENTICATED_FORBIDDEN_KEYS: readonly string[] = [
   "privateNote",
 ];
 
+const ACADEMIC_DETAIL_KEYS = ["tenthPct", "twelfthPct", "semesters", "internals", "sgpa"];
+const ALL_ACADEMIC_KEYS = ["cgpa", "activeBacklogs", "attendancePct", ...ACADEMIC_DETAIL_KEYS];
+export const ACADEMIC_FORBIDDEN_KEYS: Readonly<Record<Audience, readonly string[]>> = {
+  anonymous: ALL_ACADEMIC_KEYS,
+  members: ALL_ACADEMIC_KEYS,
+  campus_admin_student: ALL_ACADEMIC_KEYS,
+  campus_admin_staff: ACADEMIC_DETAIL_KEYS,
+  self: ["updatedBy", "sessionId", "studentId"],
+  super_admin: ["password", "passwordHash", "secret"],
+};
+
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
+  {
+    key: "route.hq.readiness_config",
+    kind: "route",
+    module: "readiness",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.admin.readiness_config",
+    kind: "route",
+    module: "readiness",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  },
+  {
+    key: "scoring.config_duplicate",
+    kind: "action",
+    module: "readiness",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  { key: "scoring.config_save", kind: "action", module: "readiness", outcomes: HQ_ACTION_OUTCOMES },
+  {
+    key: "scoring.config_activate",
+    kind: "action",
+    module: "readiness",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  {
+    key: "scoring.config_preview",
+    kind: "action",
+    module: "readiness",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  {
+    key: "scoring.config_preview_all",
+    kind: "action",
+    module: "readiness",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  {
+    key: "scoring.config_preview_status",
+    kind: "action",
+    module: "readiness",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  {
+    key: "route.hq.assessments",
+    kind: "route",
+    module: "assessments",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.admin.assessments",
+    kind: "route",
+    module: "assessments",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  },
+  {
+    key: "assessment.configure",
+    kind: "action",
+    module: "assessments",
+    outcomes: HQ_ACTION_OUTCOMES,
+  },
+  ...["assessment.grid.save", "import.assessment.preview", "import.assessment.apply"].map(
+    (key) => ({
+      key,
+      kind: "action" as const,
+      module: "assessments" as const,
+      outcomes: {
+        ...outcomesForAll("deny"),
+        caG: "allow" as const,
+        presG: "allow" as const,
+        caJ: "404" as const,
+        sa: "allow" as const,
+      },
+    }),
+  ),
   {
     key: "route.hq.academics.import",
     kind: "route",
@@ -540,8 +626,14 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     module: "students",
     outcomes: ADMIN_ROUTE_OUTCOMES,
     forbiddenKeys: {
-      campus_admin_student: ["phone", "userId", "deactivatedAt", "deactivationReason"],
-      campus_admin_staff: ["userId"],
+      campus_admin_student: [
+        "phone",
+        "userId",
+        "deactivatedAt",
+        "deactivationReason",
+        ...ACADEMIC_FORBIDDEN_KEYS.campus_admin_student,
+      ],
+      campus_admin_staff: ["userId", ...ACADEMIC_FORBIDDEN_KEYS.campus_admin_staff],
     },
     notes: "Own campus implicit; ?campusId=<other> is rejected (403) and audited as authz.denied.",
   },

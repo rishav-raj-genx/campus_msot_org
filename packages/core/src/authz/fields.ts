@@ -10,7 +10,15 @@ export type WorkEntityKey =
   | "oss_program"
   | "work_review";
 export type EntityKey =
-  "student" | "student_profile" | "external_account" | "campus" | "notification" | WorkEntityKey;
+  | "student"
+  | "student_profile"
+  | "external_account"
+  | "campus"
+  | "notification"
+  | "academic_profile"
+  | "semester_result"
+  | "internal_assessment"
+  | WorkEntityKey;
 
 /**
  * Non-self audience hierarchy from widest (`anonymous`) to narrowest (`super_admin`).
@@ -85,6 +93,33 @@ const WORK_ENTITIES: ReadonlySet<EntityKey> = new Set([
 ]);
 
 export const FIELD_REGISTRY: Readonly<Record<EntityKey, readonly FieldDefinition[]>> = {
+  academic_profile: [
+    ...["cgpa", "activeBacklogs", "attendancePct"].map((key) =>
+      field("academic_profile", key, "campus_admin_staff", "campus_admin_staff", true),
+    ),
+    ...["tenthPct", "twelfthPct"].map((key) =>
+      field("academic_profile", key, "super_admin", "super_admin", true),
+    ),
+    ...["studentId", "asOf", "updatedBy", "createdAt", "updatedAt"].map((key) =>
+      field("academic_profile", key, "super_admin", "super_admin", true, false),
+    ),
+  ],
+  semester_result: [
+    ...["semesterNo", "sgpa", "publishedOn"].map((key) =>
+      field("semester_result", key, "super_admin", "super_admin", true),
+    ),
+    ...["id", "studentId", "sessionId", "updatedBy", "createdAt", "updatedAt"].map((key) =>
+      field("semester_result", key, "super_admin", "super_admin", true, false),
+    ),
+  ],
+  internal_assessment: [
+    ...["semesterNo", "kind", "sequence", "subject", "score", "maxScore", "heldOn"].map((key) =>
+      field("internal_assessment", key, "super_admin", "super_admin", true),
+    ),
+    ...["id", "studentId", "sessionId", "updatedBy", "createdAt", "updatedAt"].map((key) =>
+      field("internal_assessment", key, "super_admin", "super_admin", true, false),
+    ),
+  ],
   notification: [
     field("notification", "id", "super_admin", "super_admin", false),
     field("notification", "kind", "super_admin", "super_admin", false),

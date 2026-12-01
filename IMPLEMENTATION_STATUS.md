@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                          |
-| ------------------ | ------------------------------------------------------------------------ |
-| **Overall status** | **Phases 1–14 PASS.**                                                    |
-| **Last updated**   | 2026-11-30 (Prompt 15.2 complete)                                        |
-| **How to proceed** | Continue with Prompt 15.3 in this Phase 15 chat. See `PHASE_HANDOFF.md`. |
+|                    |                                                                |
+| ------------------ | -------------------------------------------------------------- |
+| **Overall status** | **Phases 1–15 PASS; Phase 16 in progress.**                    |
+| **Last updated**   | 2026-12-01 (Prompt 16.3 complete)                              |
+| **How to proceed** | Start Prompt 16.4. See `PHASE_HANDOFF.md` and the 16.3 report. |
 
 ## Phase list
 
@@ -24,8 +24,8 @@
 | 12  | GitHub integration and Open Source Tracker                 | **PASS**    | L    |
 | 13  | Work items, verification queue and notifications           | **PASS**    | L    |
 | 14  | Manual platform stats and programming leaderboards         | **PASS**    | M    |
-| 15  | Academic records and assessment scores                     | NOT PASS    | L    |
-| 16  | Readiness engine, configuration and ranks                  | NOT STARTED | L    |
+| 15  | Academic records and assessment scores                     | PASS        | L    |
+| 16  | Readiness engine, configuration and ranks                  | IN PROGRESS | L    |
 | 17  | Student dashboard and quarterly snapshots                  | NOT STARTED | M    |
 | 18  | Opportunities (manual)                                     | NOT STARTED | M    |
 | 19  | Events, clubs, public events page and landing cards        | NOT STARTED | S–M  |
@@ -44,13 +44,33 @@
 
 ## Phase entries
 
-### Phase 15: Academic records and assessment scores (NOT PASS; Prompt 15.2 complete, 2026-11-30)
+### Phase 16: Readiness engine, configuration and ranks (IN PROGRESS, 2026-12-01)
+
+Prompts 16.1–16.3 are complete. The pure scoring engine and exact golden tests from 16.2 are in `packages/core/src/scoring`. Prompt 16.3 adds versioned configuration, active-v1 bootstrap, HQ draft editor and sample/full previews, fresh-auth activation with before/after audit, queued recomputation, and campus-admin read-only weights. OQ-13 uses the v1 defaults until HQ changes them. The `readiness.recompute.all` worker handler, current score persistence, ranks and triggers belong to later Phase 16 prompts.
+
+Prompt 16.3 validation: guarded DB reset/migrate/DEMO-seed then reset/migrate before fixture tests; production bootstrap seed passed. CHECKS passed format, lint, typecheck, **100 files / 1,107 tests**, and build. AUTHZ passed **15/15**. Full E2E passed **126 tests with 2 established skips** (8.4 minutes), including desktop/390 px scoring configuration and worker-backed full preview. AC-RDY-04 rejects total weights other than 100 in UI and server; integration asserts one active version and `scoring.config_activate` audit. See [16.3 report](docs/reports/phase-16-prompt-16.3.md). **Prompt 16.4 READY. Phase 16 is not PASS.**
+
+### Phase 15: Academic records and assessment scores (PASS, 2026-12-01)
+
+**Prompts 15.1–15.6 PASS.** The final audit re-read the Phase 15 requirements, inspected the full tracked/untracked diff and repaired the assessment-configuration audit to retain previous and resulting maximum/setting values. Academic data is Super-Admin-only for mutation, with per-cell old/new grid/import audit rows, strict schema constraints and Super-Admin import contracts. The nine assessment types seed through `seed:prod-bootstrap`; scores are unique per student/type/date, retain `max_score_at_entry`, and select latest by date then update time. OQ-21 is enabled by default: own-campus campus admins may enter assessment scores while HQ leaves `assessments.campusAdminEntry` true. OQ-11 is confirmed yes: a student sees only their own read-only academic record.
+
+Academic visibility is projected at the DAL: staff campus admins receive summary only; Presidents/VPs receive no classmates' academic record; students and HQ receive their permitted detail. The audit trace covers HQ grid/import entry, a campus admin's same-day aptitude upsert plus later history, student self view, every academic/import/assessment-maximum mutation denied to `caG` and `presG` without database change, cross-campus assessment 404, peer academic read denial and anonymous denial. No academic edit UI exists in `/admin`, no TODOs or real academic fixtures were found, and no readiness computation was added beyond `AcademicChangeEvent`.
+
+Final validation: guarded DB-CHECKS reset/migrated/DEMO-seeded/bootstraped the disposable test database and verified all nine types/maxima, then reset/migrated it for fixtures. CHECKS passed format, lint, strict types, web/worker build and **97 files / 1,091 tests**. AUTHZ passed **15/15**. Isolated CI E2E passed **124 / 126**, with the **2 established mobile-gallery skips**, in 8.3 minutes. No dependency, commit, push, deployment or non-local database operation. Phase 16 input contracts for latest assessments, nullable CGPA/backlogs and the MST/UT window are in `PHASE_HANDOFF.md`. [15.6 final audit](docs/reports/phase-15-prompt-15.6.md).
+
+Prompt 15.5 adds scoped, field-projected academic reads and read-only academic record surfaces. Staff campus admins see CGPA, active backlogs and attendance for own-campus students; student officers see no academic record; students and Super Admins see their permitted full own/detail data. HQ detail includes the marks-grid link. The core enforcement suite denies every registered academic/import/assessment-maximum mutation to `caG` and `presG` with no domain-data change; peer and cross-campus reads are denied. CHECKS pass: format, lint, typecheck, **97 files / 1,090 tests**, build; guarded DB reset/migrate/seed/bootstrap then reset/migrate passed; AUTHZ **15/15**. New academic read E2E passed; corrected CRUD regression **4/4** and production E2E **12/12** passed when run in isolation. Full E2E exercised **126 cases** but was not green (**109 passed, 2 skips, 15 failed**) because a full-run production server exited before the production project, mobile live Codeforces canary reported degraded provider health, and two now-fixed CRUD expectations omitted the new tab. Preserve the E2E qualification for audit. Prompt 15.5 completion gate passes: **Prompt 15.6 READY**. [15.5 report](docs/reports/phase-15-prompt-15.5.md).
+
+Prompt 15.4 implements migration 0025 (assessment types/scores), nine bootstrap defaults, HQ-editable campus-admin entry setting, scoped entry grids, same-day upserts with preserved historical maxima, latest-by-date reads, transactional assessment import and per-change/delete audits. Six new integration tests cover AC-RDY-07, normalization, constraints, invalid/stale imports, rollback, bootstrap idempotence and authorization/setting denials. CHECKS: **96 files / 1,087 tests**, formatting, lint, typecheck and builds pass. Guarded DB checks and schema consistency pass; AUTHZ **14/14**; focused assessment E2E **2/2**. An activation test race was repaired; both activation journeys now pass. Latest full E2E: **120 passed, 2 established skips, 2 failed worker cases**; those desktop Codeforces/job-retry cases passed on targeted diagnostic rerun (**2/2**, 44.5s). All 122 non-skipped cases have a passing latest result; the full invocation itself was not green. Their transient cause remains unestablished and must be retained for final audit. **Prompt 15.5 READY**: AC-RDY-07 and setting gating pass. [15.4 report](docs/reports/phase-15-prompt-15.4.md).
+
+Prompt 15.3 delivers Summary, Semester and MST/UT import contracts, persisted import context (migration 0024), HQ upload/preview/fresh-auth confirm, atomic apply and per-cell import audits. Roster summary academic columns are Super Admin only; campus-admin header rejection occurs before row processing. Academic job details and reports are hidden from campus admins. AC-IMP-03, preview diffs, stale-preview denial, roster-plus-academic rollback and per-change audits pass. The browser hang was an exact-label selector mismatch, repaired with combobox role/name locators and a 15-second action timeout; streamed not-found pages are checked by rendered denial plus an HTTP 404 report request.
+
+Completion validation on December 1: CHECKS passed format, lint, typecheck, **95 files / 1,080 tests**, web/worker build; guarded DB reset/migrate/seed then reset/migrate and **1,080 tests** passed; AUTHZ **14/14**; full E2E **120 passed / 2 established skips** in 8.1 minutes. Academic import desktop/mobile journeys passed in **13.3s / 6.8s**, retaining all variants and nine cell-audit assertions. Schema generation reports no drift and Drizzle consistency passes. **Prompt 15.4 READY**. See [15.3 report](docs/reports/phase-15-prompt-15.3.md). No owner input blocks this prompt. Preserve additive import context and audits on rollback; use forward repair. Current branch is `phase-15-progress` at `563bfb3`; completion changes remain uncommitted.
 
 Prompt 15.1 reverified Phase 14 PASS at `main@76845c4`. Prompt 15.2 delivers migration 0023 (academic profile, semester results and internal assessments), HQ-only grid and actions, keyboard/paste editing, diff review, fresh-auth atomic save, optimistic conflict detection, per-cell audits and history. Nullable-subject internal entries use a NULL-safe unique key. The Phase 16 extension is a typed change event only; no readiness calculation or job is wired.
 
 Validation: guarded test-database reset/migrate/DEMO seed, followed by a reset/migrate to remove fixture collisions, passed **94 files / 1,075 tests**. CHECKS passed formatting, lint, strict TypeScript, **1,075 tests**, and web/worker builds. AUTHZ passed **14/14** with real HQ-only save/history probes. Focused E2E passed **2/2**; full E2E passed **118 / 120 with two established mobile gallery skips** in 7.6 minutes. Migration generation reports no drift; Drizzle consistency and whitespace checks pass. [15.2 report](docs/reports/phase-15-prompt-15.2.md).
 
-OQ-21: campus admins may enter their own campus's assessments by default (future HQ switch). OQ-11: students see their own academics read-only. Neither blocks. **Prompt 15.3 READY**; imports, assessment scores, tiered reads and final audit remain pending, so Phase 15 is not PASS. All work remains uncommitted; existing Phase 14 changes are preserved.
+OQ-21: campus admins may enter their own campus's assessments by default (HQ switch delivered in 15.4). OQ-11: students see their own academics read-only. Neither blocks. Tiered reads and the final audit remain pending, so Phase 15 is not PASS.
 
 Recovery: retain the additive tables and academic audit history on application rollback; use a reviewed forward repair. Never drop populated academic tables or rewrite applied migration 0023. Only the guarded disposable test database was reset; development received an additive migration for browser validation.
 

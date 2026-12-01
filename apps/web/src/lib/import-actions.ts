@@ -1,6 +1,5 @@
 "use server";
 
-
 // Student CSV import (Prompt 9.3; plan.md §6.5, §14.1.1, §14.1.2). Campus admins import into their own
 // campus (from the grant); HQ chooses the campus. Every step goes through `webAction` (viewer → Zod →
 // policy with `can("imports:students")` and the `imports` Scope → transaction → audit). Jobs outside
@@ -190,10 +189,14 @@ export const confirmStudentImportAction = webAction(
     key: "import.apply",
     module: "imports",
     policy: async (viewer: Viewer, input: z.output<typeof jobSchema>, ctx: PolicyEvalContext) => {
- const policy=await importPolicy(viewer,ctx);const job=await getImportJob(policy.scope,input.jobId,ctx.db);
- if(job.summary.headers.some(h=>h in SUMMARY_COLUMN_MAP)){if(!viewer.authenticated)throw new UnauthenticatedError();requireFreshAuth(viewer.session,15);}
- return policy;
- },
+      const policy = await importPolicy(viewer, ctx);
+      const job = await getImportJob(policy.scope, input.jobId, ctx.db);
+      if (job.summary.headers.some((h) => h in SUMMARY_COLUMN_MAP)) {
+        if (!viewer.authenticated) throw new UnauthenticatedError();
+        requireFreshAuth(viewer.session, 15);
+      }
+      return policy;
+    },
     audit: {
       action: "import.apply",
       entityType: "import_job",

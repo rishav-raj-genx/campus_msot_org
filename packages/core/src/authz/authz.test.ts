@@ -520,6 +520,9 @@ describe("Field registry and project()", () => {
       student: schema.student,
       student_profile: schema.studentProfile,
       external_account: schema.externalAccount,
+      academic_profile: schema.academicProfile,
+      semester_result: schema.semesterResult,
+      internal_assessment: schema.internalAssessment,
     } as const;
 
     for (const [entity, table] of Object.entries(entityTables) as Array<

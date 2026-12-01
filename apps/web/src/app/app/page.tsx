@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { scoresUpdating } from "@campus-msot/core/scoring";
+
 import { StatusChip } from "@/components/ui/status-chip";
 import { loadMemberHome } from "@/lib/member-home";
 import { checkMemberZoneAccess } from "@/lib/zone-guards";
@@ -30,6 +32,7 @@ export default async function MemberHomePage() {
   // The page guard already sent an incomplete profile to /app/onboarding; the gated scope inside
   // loadMemberHome enforces the same rule on the server again.
   const context = await loadMemberHome(viewer);
+  const updating = await scoresUpdating();
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,6 +49,11 @@ export default async function MemberHomePage() {
       </div>
 
       <section aria-labelledby="modules-heading" className="flex flex-col gap-3">
+        {updating ? (
+          <p role="status" className="rounded border border-border-strong p-3">
+            Scores updating…
+          </p>
+        ) : null}
         <h2 id="modules-heading" className="text-xl font-semibold">
           Available now
         </h2>

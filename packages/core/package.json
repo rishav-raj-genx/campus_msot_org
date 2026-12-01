@@ -31,7 +31,11 @@
     "./coding-metrics": "./src/coding-metrics/index.ts",
     "./verification": "./src/verification/index.ts",
     "./academics": "./src/academics/index.ts",
-    "./academics/input": "./src/academics/input.ts"
+    "./academics/input": "./src/academics/input.ts",
+    "./assessments": "./src/assessments/index.ts",
+    "./assessments/input": "./src/assessments/input.ts",
+    "./scoring": "./src/scoring/index.ts",
+    "./scoring/config": "./src/scoring/config.ts"
   },
   "scripts": {
     "bootstrap:super-admin": "tsx --env-file-if-exists=../../.env scripts/bootstrap-super-admin.ts",

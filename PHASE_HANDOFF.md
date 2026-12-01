@@ -1,10 +1,28 @@
-# Phase handoff: Prompt 15.2 complete → Prompt 15.3
+# Phase handoff: Phase 15 PASS → Phase 16 kickoff
 
-Date: 2026-11-30 (Asia/Kolkata). Branch `main`, base HEAD `76845c4`. Phase 14.2–14.5 and Prompt 15.2 changes remain uncommitted. No commit, push, deployment, non-local database operation or new dependency.
+Date: 2026-12-01 (Asia/Kolkata). Branch `phase-15-progress`, HEAD `563bfb3`. Earlier phase work and the academic import implementation are present in that commit; the 15.3 E2E repair, inherited formatting changes, 15.4 implementation and completion documentation remain uncommitted. No commit, push, deployment, non-local database operation or new dependency was performed.
 
-## Current gate: Prompt 15.3 READY
+## Current gate: Phase 16 kickoff READY
 
-Prompt 15.1 reverified Phase 14. Prompt 15.2 passes its atomic-save, per-cell-audit and HQ-only-denial gate. CHECKS/DB validation: **94 files / 1,075 tests**; AUTHZ: **14/14**; full E2E: **118 passed / two established mobile gallery skips**, 7.6 minutes. Phase 15 remains NOT PASS pending 15.3–15.6. See [15.2 report](docs/reports/phase-15-prompt-15.2.md).
+Phase 15 final audit passes P15-AC-1 through P15-AC-7. It repaired configuration auditing so `assessment.configure` now writes both old and new maximum/entry-setting values, and added an explicit campus-admin same-day-upsert/history trace. No readiness computation is wired: `AcademicChangeEvent` is the only Phase 16 hook. The guarded test DB reset/migrate/DEMO-seed/bootstrap verified all nine assessment types and maxima, then was reset/migrated for fixtures. Final CHECKS pass format, lint, typecheck, **97 files / 1,091 tests**, and build; AUTHZ is **15/15**; isolated CI E2E is **124 passed, 2 established skips** in 8.3 minutes. Core enforcement proves every registered academic/import/assessment-maximum mutation returns 403 without domain changes for `caG` and `presG`; cross-campus assessment mutation is 404; peer and anonymous academic reads are denied. See [15.6 final audit](docs/reports/phase-15-prompt-15.6.md).
+
+### Assessment contracts for Prompts 15.5–16
+
+`@campus-msot/core/assessments` exports `getAssessmentOptions`, `getAssessmentGrid`, `getAssessmentHistory`, `getLatestAssessment`, `saveAssessmentGridAction` and `configureAssessmentAction`. Entry context is `{campusId,batchId,assessmentTypeId,assessedOn}`; save rows are `{studentId,score:number|null}`. Null deletes an existing entry. Same-day saves update the unique row and preserve its `maxScoreAtEntry`; new dates capture the current type maximum. History is sorted by assessed date descending, then update timestamp descending. `normaliseAssessment(score,maxScoreAtEntry)` returns a percentage using the frozen denominator. There is no readiness job or online-test integration.
+
+Management DAL calls require HQ or campus-admin scope and check `assessments.campusAdminEntry` on the server. The setting defaults true and is editable on `/hq/assessments`; `/admin/assessments`, navigation, mutations and import report visibility are gated. Cross-campus assessment actions return 404; students and anonymous actors cannot mutate. Academic read surfaces are complete: staff get summary only, officers get no classmates' record, and self/HQ get their permitted detail. Actions use `can`, branded scopes, strict Zod and fresh auth (15 minutes).
+
+### Phase 16 academic input queries
+
+Phase 16 must consume persisted values, not UI DTOs. Read `academic_profile.cgpa` and `active_backlogs` by `student_id`; a missing CGPA remains `NULL`. Read the academic MST/UT window from `internal_assessment` by `student_id`, restricted to the scoring window supplied by the Phase 16 input loader, and normalise each record as `score / max_score`; no row means missing input, never zero data. For each assessment type, select the latest `assessment_score` by `(assessed_on DESC, updated_at DESC)` and normalise with the frozen `max_score_at_entry`, not the mutable type maximum. `getLatestAssessment(scope, studentId, typeId, db)` is the existing scoped single-type helper; the readiness loader will need a batched, server-only equivalent. `AcademicChangeEvent` is a typed Phase 16 hook only: Phase 15 does not enqueue or compute readiness.
+
+`createAssessmentImportContract({batchId})`, `uploadAssessmentImportAction` and `confirmAssessmentImportAction` reuse the existing pipeline. Kind is `assessments`; context persists batch ID; CSV is `roll_no,assessment_code,assessed_on,score`. Preview includes score and entry maximum, so changed maxima invalidate a pending new-row preview. Type locks protect validation/apply from concurrent maximum edits; student locks protect writes. Every changed score writes `assessment.upsert` or `assessment.delete` with before/after, editor, context and grid/import source inside the transaction.
+
+Migration 0025 adds both assessment tables, unique/day and latest indexes, checks and updated-at triggers. `pnpm db:seed:prod-bootstrap` inserts nine missing types plus missing setting defaults, preserving HQ edits. Local dev migration/bootstrap were applied without resetting development data. Retain tables, maxima and audits during rollback; use a forward repair. No dependencies were added.
+
+### Previous prerequisite: Prompt 15.3 complete
+
+Prompt 15.3 is complete: AC-IMP-03, atomic apply and per-change audits pass. CHECKS and guarded DB validation: **95 files / 1,080 tests**; AUTHZ: **14/14**; full E2E: **120 passed / two established mobile gallery skips**, 8.1 minutes. Both academic import journeys and both 15.2 grid regressions passed. See [15.3 report](docs/reports/phase-15-prompt-15.3.md).
 
 ### Academic grid contracts
 
@@ -20,9 +38,11 @@ Migration 0023 adds the three academic tables and updated-at triggers. Internal 
 
 `@campus-msot/core/imports` exports `ImportContract<TParsed,TRefs,TExisting,TPayload>`: kind, headerSchema, rowSchema, assertColumnsAllowed, resolveRefs, matchExisting, diff and apply. `runDryRunImport(scope, contract, input, db?)` parses UTF-8 CSV in memory, validates uploader headers and rows, and persists the hash, parsed cells, diffs and job metadata without writing domain records. `confirmImportJob(scope, contract, input, db)` locks the job, enforces the 24-hour window, revalidates saved cells against current state, rejects a changed preview and applies through a savepoint. Use the surrounding action transaction for per-cell import audits.
 
-Current pipeline context includes campus, actor, scope, executor and time; academic batch/session/view metadata must be persisted and restored securely when adding the three import contracts. The existing student contract still rejects academic columns for every actor until 15.3 changes the header policy and domain apply path. No academic import route or contract has been implemented yet.
+Migration 0024 adds `import_job.context` (JSONB, default empty object). `createAcademicImportContract({batchId, sessionId, variant})` implements summary, semester and internal CSV variants; `uploadAcademicImportAction` and `confirmAcademicImportAction` enforce HQ authorization, and confirmation requires fresh authentication within 15 minutes. `/hq/academics/import` uses the shared job preview/report. Saved context is restored and checked at confirmation. Rejected academic rows prevent apply; stale previews fail without domain changes. `applyAcademicChanges` supports source `grid` or `import` and writes per-cell audits within the caller transaction. Student imports accept summary academic columns only for HQ, including fresh-auth confirmation; campus-admin headers are rejected before row processing. Academic jobs and roster jobs containing academic columns are hidden from campus-admin job, row and report reads.
 
-OQ-21 remains default-on campus assessment entry; OQ-11 remains read-only self academics. Neither blocks. Do not add assessment-score tables before 15.4 or readiness computation before Phase 16.
+The E2E hang was an exact-label locator mismatch at the Campus select, before upload. Combobox role/name locators fix all four selectors; a 15-second action timeout now gives a precise failure, and the journey limit is reduced from 300 to 150 seconds. Next streaming denial pages may return HTTP 200: assert the not-found UI and the report endpoint's actual 404. All three variants, nine persisted cell audits and accessibility coverage remain exercised. Keep migration 0024 context and audit data on application rollback; repair forward. Guarded DB checks reset only the disposable test database.
+
+OQ-21 remains default-on campus assessment entry; OQ-11 remains read-only self academics. Neither blocks. Assessment scores are delivered in 15.4; readiness computation remains deferred to Phase 16.
 
 ## Retained Phase 14 baseline
 
@@ -124,4 +144,4 @@ Prompt 14.5 ran the exact §0 DB-CHECKS command, which reset `campus_msot_dev`, 
 
 ## Next prompt
 
-Continue with Prompt 15.3 (academic bulk import) in this Phase 15 chat. Prompt 15.2 is complete; do not repeat the kickoff or implement 15.4/15.5 early. Phase 15 must not add readiness computation beyond its typed hooks. OQ-06 remains manual only. OQ-13 remains pending and non-blocking for the later readiness phase.
+Start Phase 16 in a fresh chat with its Kickoff prompt. Re-run the Phase 15 gates under G1. Use the Phase 16 input-query contracts above; Phase 16 owns scoring, queueing and recompute wiring. OQ-13 defaults remain pending but non-blocking.

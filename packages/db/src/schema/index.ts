@@ -12,3 +12,5 @@ export * from "./operations";
 export * from "./work";
 export * from "./notifications";
 export * from "./academics";
+export * from "./assessments";
+export * from "./readiness";

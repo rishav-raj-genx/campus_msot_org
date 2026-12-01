@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { getSetting } from "@campus-msot/core/settings";
+
 import type { ReactNode } from "react";
 
 import { PublicShellLayout } from "@/components/shells/public-shell-layout";
@@ -29,7 +31,11 @@ export default async function AdminZoneLayout({ children }: Readonly<{ children:
   }
 
   return (
-    <AdminShellLayout viewerEmail={access.data.viewer.email} campusName={access.data.campusName}>
+    <AdminShellLayout
+      assessmentEntry={await getSetting(undefined, "assessments.campusAdminEntry")}
+      viewerEmail={access.data.viewer.email}
+      campusName={access.data.campusName}
+    >
       {children}
     </AdminShellLayout>
   );

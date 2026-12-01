@@ -9,6 +9,7 @@ import {
 } from "@campus-msot/core/jobs";
 import { createLogger } from "@campus-msot/core/log";
 import { manualStatsMaintenanceJob } from "@campus-msot/core/manual-stats";
+import { fullPreviewJob, ranksJob, recomputeAllJob, recomputeStudentJob } from "@campus-msot/core/scoring";
 import {
   canaryJob,
   codeforcesJobs,
@@ -66,6 +67,10 @@ async function main(): Promise<void> {
       await registerJob(boss, github.sync, { db, logger: log });
       await registerJob(boss, github.canary, { db, logger: log });
       await registerJob(boss, github.reclassify, { db, logger: log });
+      await registerJob(boss, fullPreviewJob, { db, logger: log });
+      await registerJob(boss, recomputeStudentJob, { db, logger: log });
+      await registerJob(boss, recomputeAllJob, { db, logger: log });
+      await registerJob(boss, ranksJob, { db, logger: log });
     },
   });
   log.info(
@@ -84,6 +89,10 @@ async function main(): Promise<void> {
         "sync.github.student",
         "canary.github",
         "oss.reclassify",
+        "readiness.preview.all",
+        "readiness.recompute.student",
+        "readiness.recompute.all",
+        "readiness.ranks",
       ],
     },
     "worker started",

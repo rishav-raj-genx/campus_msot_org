@@ -1,6 +1,7 @@
 export const STUDENT_DETAIL_TABS = [
   "profile",
   "coding",
+  "academics",
   "activity",
   "open-source",
   "work",

@@ -17,9 +17,8 @@ import {
 test("academic import: all variants, HQ roster columns, persisted audits and campus header denial", async ({
   page,
 }, testInfo) => {
-  // This journey intentionally covers three academic import variants, a roster import and a
-  // cross-role denial; cold Next.js route compilation can exceed the normal journey budget.
-  test.setTimeout(300_000);
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
   const { db, pool, env } = openOwnerDb();
   const hq = await signInSuperAdmin(
     page,
@@ -75,10 +74,12 @@ test("academic import: all variants, HQ roster columns, persisted audits and cam
       ],
     ] as const) {
       await page.goto("/hq/academics/import");
-      await page.getByLabel("Campus", { exact: true }).selectOption(batch.campusId);
-      await page.getByLabel("Batch", { exact: true }).selectOption(batch.id);
-      await page.getByLabel("Session", { exact: true }).selectOption(session.id);
-      await page.getByLabel("Variant", { exact: true }).selectOption(variant);
+      await page
+        .getByRole("combobox", { name: "Campus", exact: true })
+        .selectOption(batch.campusId);
+      await page.getByRole("combobox", { name: "Batch", exact: true }).selectOption(batch.id);
+      await page.getByRole("combobox", { name: "Session", exact: true }).selectOption(session.id);
+      await page.getByRole("combobox", { name: "Variant", exact: true }).selectOption(variant);
       await page
         .getByLabel("CSV file", { exact: true })
         .setInputFiles({ name: `${variant}.csv`, mimeType: "text/csv", buffer: Buffer.from(csv) });
@@ -141,8 +142,10 @@ test("academic import: all variants, HQ roster columns, persisted audits and cam
     await page.getByRole("button", { name: "Upload and preview" }).click();
     await expect(page.getByText(/Academic columns are Super Admin only/)).toBeVisible();
     const id = privateJobUrl.split("/").pop()!;
-    const response = await page.goto(`/admin/imports/${id}`);
-    expect(response?.status()).toBe(404);
+    await page.goto(`/admin/imports/${id}`);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    const report = await page.request.get(`/api/v1/imports/${id}/report`);
+    expect(report.status()).toBe(404);
   } finally {
     const jobs = await db
       .select({ id: schema.importJob.id })

@@ -301,7 +301,15 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
                 <p className="text-sm">
                   {r.editor ?? "Former editor"} · {new Date(r.at).toLocaleString()}
                 </p>
-                <p className="text-sm">Source: {typeof r.meta==="object" && r.meta!==null && "source" in r.meta && r.meta.source==="import" ? "import" : "grid"}</p>
+                <p className="text-sm">
+                  Source:{" "}
+                  {typeof r.meta === "object" &&
+                  r.meta !== null &&
+                  "source" in r.meta &&
+                  r.meta.source === "import"
+                    ? "import"
+                    : "grid"}
+                </p>
               </li>
             ))}
           </ol>

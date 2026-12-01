@@ -35,6 +35,12 @@ function define<S extends z.ZodType>(definition: SettingDefinition<S>): SettingD
 }
 
 export const SETTINGS = {
+  "assessments.campusAdminEntry": define({
+    schema: z.boolean(),
+    default: true,
+    description: "Campus admins may manage assessment scores for their own campus (OQ-21).",
+    consumer: "Phase 15 assessments",
+  }),
   "review.mentorRubric": define({
     schema: z.string().trim().min(1).max(4000),
     default:

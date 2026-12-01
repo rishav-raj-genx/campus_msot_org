@@ -1,4 +1,4 @@
-// pnpm db:seed:prod-bootstrap [--test]  Settings defaults only; never users or students (G5).
+// pnpm db:seed:prod-bootstrap [--test]  Settings and assessment types; never users/students (G5).
 // Lives in @campus-msot/core because core owns the typed settings registry (core depends on db).
 import { createDb, createPool } from "@campus-msot/db";
 import { describeDatabaseUrl, resolveTarget, runScript } from "@campus-msot/db/cli";

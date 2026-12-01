@@ -105,7 +105,17 @@ test.describe("student activation (Prompt 6.3)", () => {
       // 1. Request the link: generic response.
       await page.goto("/activate");
       await page.getByLabel(/official email/i).fill(email);
-      await page.getByRole("button", { name: /activation link/i }).click();
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === "/activate",
+          { timeout: 20_000 },
+        ),
+        page.getByRole("button", { name: /activation link/i }).click(),
+      ]);
+      expect(response.ok()).toBe(true);
+      expect(await response.finished()).toBeNull();
       await expect(page.getByRole("status")).toContainText("If you're eligible");
 
       // 2. Read the single-use link from Mailpit and open it on this origin.
@@ -192,9 +202,6 @@ test.describe("student activation (Prompt 6.3)", () => {
           row?.userId ?? null,
         ]);
         await db
-          .delete(schema.activationToken)
-          .where(eq(schema.activationToken.studentId, student.id));
-        await db
           .delete(schema.fieldVisibilityOverride)
           .where(eq(schema.fieldVisibilityOverride.studentId, student.id));
         await clearStudentPlatformData(db, student.id);
@@ -205,7 +212,17 @@ test.describe("student activation (Prompt 6.3)", () => {
         await db
           .delete(schema.rateLimitBucket)
           .where(eq(schema.rateLimitBucket.key, hashRateLimitKey("profile-save", student.id)));
-        await owner.pool.query("DELETE FROM student WHERE id = $1", [student.id]);
+        await owner.db.transaction(async (tx) => {
+          await tx
+            .select({ id: schema.student.id })
+            .from(schema.student)
+            .where(eq(schema.student.id, student.id))
+            .for("update");
+          await tx
+            .delete(schema.activationToken)
+            .where(eq(schema.activationToken.studentId, student.id));
+          await tx.delete(schema.student).where(eq(schema.student.id, student.id));
+        });
         if (row?.userId) {
           await db.delete(schema.session).where(eq(schema.session.userId, row.userId));
           await db.delete(schema.account).where(eq(schema.account.userId, row.userId));

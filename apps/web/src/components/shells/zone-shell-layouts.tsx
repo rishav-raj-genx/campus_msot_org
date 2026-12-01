@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { ADMIN_NAV } from "./nav-config";
+
 import type { ReactNode } from "react";
 
 import {
@@ -78,15 +80,18 @@ export function MemberShellLayout({
 export function AdminShellLayout({
   viewerEmail,
   campusName,
+  assessmentEntry = true,
   children,
 }: {
   viewerEmail: string;
   campusName: string;
+  assessmentEntry?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   return (
     <AdminShell
+      nav={ADMIN_NAV.filter((item) => assessmentEntry || item.id !== "assessments")}
       pathname={pathname}
       campusName={campusName}
       account={<AccountControls email={viewerEmail} />}

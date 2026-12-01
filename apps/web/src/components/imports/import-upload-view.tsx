@@ -89,7 +89,8 @@ export function ImportUploadView({
         <p className="text-sm text-text-muted">
           An empty cell means “no change”. To clear section{canUsePhone ? ", phone" : ""}, track or
           a handle, write <code className="font-mono">__CLEAR__</code>. Students are never
-          deactivated by an import. Academic summary columns (tenth_pct, twelfth_pct, cgpa, active_backlogs, attendance_pct) are Super Admin only.
+          deactivated by an import. Academic summary columns (tenth_pct, twelfth_pct, cgpa,
+          active_backlogs, attendance_pct) are Super Admin only.
           {canUsePhone ? null : " The phone column is available to staff campus admins only."}
         </p>
       </section>
