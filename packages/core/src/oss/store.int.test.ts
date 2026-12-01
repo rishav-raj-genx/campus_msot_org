@@ -13,6 +13,7 @@ import { scopeFor, type AuthenticatedViewer } from "../authz";
 import { seedAuthzFixtures } from "../authz/testing";
 import { createGithubChallenge, finishGithubOauth, unlinkGithubAction } from "../github/oauth";
 import { createLogger } from "../log";
+import { clearStudentRecomputes, queuedStudentRecomputes } from "../scoring/test-queue";
 import { persistGithubSync, githubJobs } from "../sync/github";
 import { activateOssPolicyAction, disqualifyPrAction } from "./actions";
 import { getOssDetail, listOssLeaderboard, listOssPrs } from "./index";
@@ -113,7 +114,9 @@ describe("Phase 12 persistence, reclassification and permission boundaries", () 
         makePr("2", "open", false),
         makePr("3", "closed", false),
       ]);
+      await clearStudentRecomputes(db, id);
       await persistGithubSync(db, account.id, result, new Date());
+      expect(await queuedStudentRecomputes(db, id)).toBe(1);
       await persistGithubSync(db, account.id, result, new Date());
       const own = await scopeFor(viewer, "profile", "read", { db });
       let detail = await getOssDetail(own, id, db);
@@ -165,10 +168,12 @@ describe("Phase 12 persistence, reclassification and permission boundaries", () 
           withTransaction: (fn) => db.transaction(fn),
         },
       );
+      await clearStudentRecomputes(db, id);
       await githubJobs().reclassify.handler(
         { kind: "reclassify" },
         { db, logger, jobId: "DEMO-reclassify", attempt: 1 },
       );
+      expect(await queuedStudentRecomputes(db, id)).toBe(1);
       expect((await getOssDetail(own, id, db)).metrics?.totalQualifying).toBe(0);
       const audits = await db.select({ action: schema.auditLog.action }).from(schema.auditLog);
       expect(audits.map((r) => r.action)).toEqual(

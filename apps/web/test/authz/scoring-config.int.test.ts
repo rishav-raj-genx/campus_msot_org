@@ -3,18 +3,118 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
+import { can } from "@campus-msot/core/authz";
 import { schema, seedAuthzFixtures, withAuthzRollback } from "@campus-msot/core/authz/testing";
 import {
   DEFAULT_SCORING_CONFIG_V1,
   activateScoringConfigAction,
   duplicateScoringConfigAction,
   previewScoringConfig,
+  recomputeAll,
+  recomputeRanks,
+  recomputeStudent,
   saveScoringConfigDraftAction,
 } from "@campus-msot/core/scoring";
 
 import { probeDeps } from "./hq-probes";
 
 describe("scoring configuration", () => {
+  it("denies a student permission to read another student's readiness", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtures = await seedAuthzFixtures(tx);
+      const viewer = fixtures.fixtures.stuG1.viewer;
+      expect(
+        can(viewer, "readiness:read", { studentId: fixtures.fixtures.stuG2.studentId! }).allowed,
+      ).toBe(false);
+      expect(can(viewer, "readiness:read", { studentId: viewer.student!.id }).allowed).toBe(true);
+    }));
+  it("previews edited weights, activates, recomputes every active student and updates ranks", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtures = await seedAuthzFixtures(tx);
+      const studentId = fixtures.fixtures.stuG1.studentId!;
+      await tx.insert(schema.academicProfile).values({
+        studentId,
+        cgpa: "10",
+        updatedBy: fixtures.fixtures.sa.viewer.userId!,
+      });
+      await tx
+        .insert(schema.scoringConfigVersion)
+        .values({ version: 1, status: "active", config: DEFAULT_SCORING_CONFIG_V1 })
+        .onConflictDoNothing({ target: schema.scoringConfigVersion.version });
+      await recomputeStudent(studentId, "2026-12-01", tx, false);
+      const [before] = await tx
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(Number(before?.total)).toBe(10.5);
+      const [active] = await tx
+        .select()
+        .from(schema.scoringConfigVersion)
+        .where(eq(schema.scoringConfigVersion.status, "active"));
+      const deps = probeDeps({ tx, fixtures, viewer: fixtures.fixtures.sa.viewer });
+      const draft = await duplicateScoringConfigAction(
+        { sourceId: active!.id, note: "Weight audit" },
+        deps,
+      );
+      const config = structuredClone(DEFAULT_SCORING_CONFIG_V1);
+      config.weights.academics = 20;
+      config.weights.dsa = 15;
+      config.thresholds.almost = 13;
+      await saveScoringConfigDraftAction({ id: draft.id, note: "Weight audit", config }, deps);
+      const preview = await previewScoringConfig(config, DEFAULT_SCORING_CONFIG_V1, 25, tx);
+      expect(preview.movements["Needs Work → Almost"]).toBeGreaterThanOrEqual(1);
+      await activateScoringConfigAction({ id: draft.id }, deps);
+      const batch = await recomputeAll("2026-12-01", draft.id, tx);
+      expect(batch).toMatchObject({ skipped: false });
+      expect(batch.changed).toBeGreaterThanOrEqual(1);
+      expect(await recomputeRanks(tx)).toBeGreaterThanOrEqual(1);
+      const [after] = await tx
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(Number(after?.total)).toBe(14);
+      expect(after?.category).toBe("Almost");
+      expect(after?.configVersionId).toBe(draft.id);
+      expect(after?.batchRank).toBeGreaterThanOrEqual(1);
+      expect(after?.msotRank).toBeGreaterThanOrEqual(1);
+    }));
+  it("AC-RDY-05 applies new category thresholds after activation and recomputation", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtures = await seedAuthzFixtures(tx);
+      const studentId = fixtures.fixtures.stuG1.studentId!;
+      await tx
+        .insert(schema.scoringConfigVersion)
+        .values({ version: 1, status: "active", config: DEFAULT_SCORING_CONFIG_V1 })
+        .onConflictDoNothing({ target: schema.scoringConfigVersion.version });
+      await recomputeStudent(studentId, "2026-12-01", tx, false);
+      const [before] = await tx
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(before?.category).toBe("Needs Work");
+      const [active] = await tx
+        .select()
+        .from(schema.scoringConfigVersion)
+        .where(eq(schema.scoringConfigVersion.status, "active"));
+      const deps = probeDeps({ tx, fixtures, viewer: fixtures.fixtures.sa.viewer });
+      const draft = await duplicateScoringConfigAction(
+        { sourceId: active!.id, note: "Threshold change" },
+        deps,
+      );
+      const config = structuredClone(DEFAULT_SCORING_CONFIG_V1);
+      config.thresholds = { ready: 1, almost: 0 };
+      await saveScoringConfigDraftAction({ id: draft.id, note: "Threshold change", config }, deps);
+      await activateScoringConfigAction({ id: draft.id }, deps);
+      const result = await recomputeStudent(studentId, "2026-12-01", tx, false);
+      expect(result.changed).toBe(true);
+      const [after] = await tx
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(after?.configVersionId).toBe(draft.id);
+      expect(after?.category).toBe("Almost");
+      expect(after?.total).toBe(before?.total);
+    }));
   it("full preview includes active students without a current year mapping", () =>
     withAuthzRollback(async (tx) => {
       const fixtures = await seedAuthzFixtures(tx);

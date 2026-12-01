@@ -9,7 +9,7 @@
  * - `sweepStaleSyncStates`: `ok` → `stale` past the API threshold from settings.
  * - `recordCanaryOutcome` / `listAdapterHealth`: the adapter `degraded` flag (plan.md §12.7).
  */
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { getDb, schema, type Executor } from "@campus-msot/db";
 import {
@@ -23,6 +23,7 @@ import {
   type SyncStateRow,
 } from "@campus-msot/integrations";
 
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { getSetting } from "../settings";
 
 const {
@@ -130,7 +131,10 @@ export async function recordAdapterResult(
       .values({ externalAccountId: account.id, ...state })
       .onConflictDoUpdate({ target: platformSyncState.externalAccountId, set: { ...state } });
 
-    if (!transition.metrics) return { recorded: true, state, metricsWritten: false } as const;
+    if (!transition.metrics) {
+      await enqueueStudentRecompute(account.studentId, tx);
+      return { recorded: true, state, metricsWritten: false } as const;
+    }
 
     const metrics = {
       ...transition.metrics.values,
@@ -168,6 +172,7 @@ export async function recordAdapterResult(
         capturedAt: now,
       });
     }
+    await enqueueStudentRecompute(account.studentId, tx);
     return { recorded: true, state, metricsWritten: true } as const;
   });
 }
@@ -184,6 +189,18 @@ export async function sweepStaleSyncStates(
     .set({ status: "stale" })
     .where(and(eq(platformSyncState.status, "ok"), lt(platformSyncState.lastSuccessAt, cutoff)))
     .returning({ id: platformSyncState.externalAccountId });
+  if (updated.length) {
+    const accounts = await db
+      .select({ studentId: externalAccount.studentId })
+      .from(externalAccount)
+      .where(
+        inArray(
+          externalAccount.id,
+          updated.map((row) => row.id),
+        ),
+      );
+    for (const account of accounts) await enqueueStudentRecompute(account.studentId, db);
+  }
   return updated.length;
 }
 

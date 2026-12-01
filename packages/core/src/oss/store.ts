@@ -11,6 +11,7 @@ import {
 
 import { ForbiddenError, NotFoundError, type Scope } from "../authz";
 import { assertValidScope } from "../dal/index";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import {
   classifyPr,
   countPrs,
@@ -131,6 +132,7 @@ export async function recomputeOssMetrics(
     .limit(1);
   if (!account) {
     await db.delete(metrics).where(eq(metrics.studentId, studentId));
+    await enqueueStudentRecompute(studentId, db);
     return;
   }
   const [sync] = await db
@@ -177,10 +179,12 @@ export async function recomputeOssMetrics(
       target: metrics.studentId,
       set: { ...countPrs(rows.map(classifierInput), context, policy.rules), asOf: now },
     });
+  await enqueueStudentRecompute(studentId, db);
 }
 export async function clearGithubCurrent(db: Executor, studentId: string): Promise<void> {
   await db.delete(metrics).where(eq(metrics.studentId, studentId));
   await db.delete(githubActivityCurrent).where(eq(githubActivityCurrent.studentId, studentId));
+  await enqueueStudentRecompute(studentId, db);
 }
 export const ossFilters = {
   campusId: z.uuid().optional(),

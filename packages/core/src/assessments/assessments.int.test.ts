@@ -14,6 +14,7 @@ import {
   uploadAssessmentImportAction,
   confirmAssessmentImportAction,
 } from "../imports";
+import { clearStudentRecomputes, queuedStudentRecomputes } from "../scoring/test-queue";
 import { bootstrapSettings, setSetting } from "../settings";
 import {
   configureAssessmentAction,
@@ -103,6 +104,7 @@ describe("Phase 15.4 assessment records", () => {
     withRollback(async (db) => {
       const f = await setup(db);
       await saveAssessmentGridAction(f.input, f.sa);
+      expect(await queuedStudentRecomputes(db, f.studentId)).toBe(1);
       await saveAssessmentGridAction(
         { ...f.input, rows: [{ studentId: f.studentId, score: 30 }] },
         f.sa,
@@ -141,10 +143,12 @@ describe("Phase 15.4 assessment records", () => {
       });
       expect(normaliseAssessment(Number(latest!.score), Number(latest!.maxScoreAtEntry))).toBe(60);
       expect(await getAssessmentHistory(f.scope, f.studentId, db)).toHaveLength(2);
+      await clearStudentRecomputes(db, f.studentId);
       await saveAssessmentGridAction(
         { ...f.input, rows: [{ studentId: f.studentId, score: null }] },
         f.sa,
       );
+      expect(await queuedStudentRecomputes(db, f.studentId)).toBe(1);
       const audits = await db
         .select()
         .from(schema.auditLog)
@@ -309,6 +313,7 @@ describe("Phase 15.4 assessment records", () => {
       ).rejects.toMatchObject({ status: 404 });
       await setSetting(db, "assessments.campusAdminEntry", true);
       expect((await confirmAssessmentImportAction(job, ca)).outcome).toBe("applied");
+      expect(await queuedStudentRecomputes(db, f.studentId)).toBe(1);
       expect(await getAssessmentHistory(f.scope, f.studentId, db)).toHaveLength(2);
       expect(
         await db

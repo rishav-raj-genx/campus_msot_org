@@ -159,7 +159,13 @@ export function ReadinessConfigEditor({
     });
   const activate = () =>
     startTransition(async () => {
-      if (!validate()) return;
+      const valid = validate();
+      if (!valid) return;
+      const saved = await saveScoringConfigDraft({ id: selected.id, note, config: valid });
+      if (!saved.ok) {
+        setMessage(saved.message);
+        return;
+      }
       const result = await activateScoringConfig({ id: selected.id });
       if (result.ok) window.location.reload();
       else setMessage(result.message);
@@ -176,7 +182,13 @@ export function ReadinessConfigEditor({
     });
   const runFullPreview = () =>
     startTransition(async () => {
-      if (!validate()) return;
+      const valid = validate();
+      if (!valid) return;
+      const saved = await saveScoringConfigDraft({ id: selected.id, note, config: valid });
+      if (!saved.ok) {
+        setMessage(saved.message);
+        return;
+      }
       const result = await requestFullScoringPreview({ id: selected.id });
       if (result.ok) {
         setFullPreviewJobId(result.data.jobId);

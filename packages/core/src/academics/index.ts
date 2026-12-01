@@ -15,6 +15,7 @@ import {
   type Scope,
 } from "../authz";
 import { assertValidScope } from "../dal";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import {
   ACADEMIC_COLUMNS,
   academicContextSchema,
@@ -28,7 +29,6 @@ import {
 export * from "./input";
 export * from "./read";
 
-/** Phase 16 consumes this committed-change description; no recompute is scheduled in Phase 15. */
 export interface AcademicChangeEvent {
   readonly studentIds: readonly string[];
   readonly source: "grid" | "import";
@@ -343,5 +343,6 @@ export async function applyAcademicChanges(
     }
     changedStudents.push(row.studentId);
   }
+  for (const studentId of changedStudents) await enqueueStudentRecompute(studentId, tx);
   return { changedCells, change: { studentIds: changedStudents, source } };
 }

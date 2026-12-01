@@ -10,6 +10,7 @@ import { seedAuthzFixtures } from "../authz/testing";
 import { administrativeLeaderboard, rankingsQuery } from "../dal";
 import { executeCsvExport, LEETCODE_RANKING_EXPORT, parseExportSearchParams } from "../exports";
 import { getOwnNotifications } from "../notifications";
+import { clearStudentRecomputes, queuedStudentRecomputes } from "../scoring/test-queue";
 import { getVerificationDetail, listVerification } from "../verification";
 import {
   getOwnManualStats,
@@ -108,7 +109,9 @@ describe("manual platform stats", () => {
         ),
       ).rejects.toMatchObject({ name: "NotFoundError" });
 
+      await clearStudentRecomputes(db, studentId);
       await reviewManualStatsAction({ id: submission.id, version: 1, decision: "verified" }, admin);
+      expect(await queuedStudentRecomputes(db, studentId)).toBe(1);
       const [metrics] = await db
         .select()
         .from(schema.codingMetricsCurrent)

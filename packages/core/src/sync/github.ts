@@ -14,6 +14,7 @@ import {
 import { transactionQueue, type JobDefinition } from "../jobs";
 import { createLogger } from "../log";
 import { recomputeOssMetrics } from "../oss/store";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { getSetting } from "../settings";
 import { ensureSyncState, recordCanaryOutcome } from "./persist";
 
@@ -162,6 +163,7 @@ export async function persistGithubSync(
             nextDueAt: new Date(Date.now() + Math.max(300, result.error.retryAfter ?? 0) * 1000),
           },
         });
+      await enqueueStudentRecompute(account.studentId, tx);
       return true;
     }
     if (account.ownershipVerifiedAt && account.platformUserId !== result.data.githubUserId)

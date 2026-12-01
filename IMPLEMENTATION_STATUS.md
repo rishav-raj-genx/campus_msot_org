@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                |
-| ------------------ | -------------------------------------------------------------- |
-| **Overall status** | **Phases 1–15 PASS; Phase 16 in progress.**                    |
-| **Last updated**   | 2026-12-01 (Prompt 16.3 complete)                              |
-| **How to proceed** | Start Prompt 16.4. See `PHASE_HANDOFF.md` and the 16.3 report. |
+|                    |                                                                        |
+| ------------------ | ---------------------------------------------------------------------- |
+| **Overall status** | **Phases 1–16 PASS; Phase 17 is ready to start.**                      |
+| **Last updated**   | 2026-12-01 (Phase 16 final audit)                                      |
+| **How to proceed** | Start Phase 17 in a new chat with Prompt 17.1. See `PHASE_HANDOFF.md`. |
 
 ## Phase list
 
@@ -25,7 +25,7 @@
 | 13  | Work items, verification queue and notifications           | **PASS**    | L    |
 | 14  | Manual platform stats and programming leaderboards         | **PASS**    | M    |
 | 15  | Academic records and assessment scores                     | PASS        | L    |
-| 16  | Readiness engine, configuration and ranks                  | IN PROGRESS | L    |
+| 16  | Readiness engine, configuration and ranks                  | **PASS**    | L    |
 | 17  | Student dashboard and quarterly snapshots                  | NOT STARTED | M    |
 | 18  | Opportunities (manual)                                     | NOT STARTED | M    |
 | 19  | Events, clubs, public events page and landing cards        | NOT STARTED | S–M  |
@@ -44,11 +44,19 @@
 
 ## Phase entries
 
-### Phase 16: Readiness engine, configuration and ranks (IN PROGRESS, 2026-12-01)
+### Phase 16: Readiness engine, configuration and ranks (PASS, 2026-12-01)
 
-Prompts 16.1–16.3 are complete. The pure scoring engine and exact golden tests from 16.2 are in `packages/core/src/scoring`. Prompt 16.3 adds versioned configuration, active-v1 bootstrap, HQ draft editor and sample/full previews, fresh-auth activation with before/after audit, queued recomputation, and campus-admin read-only weights. OQ-13 uses the v1 defaults until HQ changes them. The `readiness.recompute.all` worker handler, current score persistence, ranks and triggers belong to later Phase 16 prompts.
+**Prompts 16.1–16.6 PASS.** The final audit verified P16-AC-1…6 and repaired action-specific next-step gains, Asia/Kolkata scoring dates for scheduled jobs and previews, and saving unsaved HQ edits before full preview or activation. RDY-GOLD-01 and every §13.3 edge case pass exactly; the pure engine suite is **15/15**. The integrated project verification test matches the previewed area/total/category, and the HQ test traces edited weights through preview, activation, all-student recomputation and updated ranks. Campus-admin config mutations are denied by AUTHZ; the readiness read policy denies a student access to another student's score, and no student score DTO or `msot_rank` projection exists yet.
+
+Final audit validation: guarded DB-CHECKS reset/migrated/DEMO-seeded the disposable test database, then reset/migrated it for fixtures and passed **101 files / 1,117 tests** before the audit repairs. Final CHECKS passed formatting, lint, strict typecheck, **101 files / 1,122 tests**, and web/worker builds after the repairs. AUTHZ passed **15/15**. E2E passed **128 with two established skips** in **8.2 minutes**. The local worker's `readiness.recompute.all` wrote 300 temporarily active DEMO scores in **1.272 s**; a worker ranks job updated all 300 in **0.011 s**, with the scheduled enqueue set five minutes ahead. The 300 DEMO rows were restored to `invited`, cleanup recomputation removed the temporary scores, and the current-score table returned to zero rows. Formula-duplication, TODO, secret-path and dashboard/snapshot UI scans were clear. See [16.6 final audit](docs/reports/phase-16-prompt-16.6.md). OQ-13 continues to use the v1 defaults until HQ activates a changed version. No owner input blocks Phase 17; no commit, push, deployment or non-local DB operation was performed.
+
+Prompts 16.1–16.5 are complete. The pure scoring engine and exact golden tests from 16.2 are in `packages/core/src/scoring`. Prompt 16.3 adds versioned configuration, active-v1 bootstrap, HQ draft editor and sample/full previews, fresh-auth activation with before/after audit, queued recomputation, and campus-admin read-only weights. Prompt 16.4 adds verified-only input loading, current-score persistence, event-driven and nightly recompute jobs, input-hash short-circuit, competition ranks and the dashboard updating flag. Prompt 16.5 verifies every named input-change enqueue and adds the server-calculated verification impact preview. OQ-13 uses the v1 defaults until HQ changes them.
 
 Prompt 16.3 validation: guarded DB reset/migrate/DEMO-seed then reset/migrate before fixture tests; production bootstrap seed passed. CHECKS passed format, lint, typecheck, **100 files / 1,107 tests**, and build. AUTHZ passed **15/15**. Full E2E passed **126 tests with 2 established skips** (8.4 minutes), including desktop/390 px scoring configuration and worker-backed full preview. AC-RDY-04 rejects total weights other than 100 in UI and server; integration asserts one active version and `scoring.config_activate` audit. See [16.3 report](docs/reports/phase-16-prompt-16.3.md). **Prompt 16.4 READY. Phase 16 is not PASS.**
+
+Prompt 16.4 validation: guarded DB-CHECKS passed after updating the schema inventory for `readiness_score_current`. Final CHECKS passed format, lint, typecheck, **101 files / 1,115 tests**, and web/worker builds. Full E2E passed **128 tests with 2 established skips** (8.9 minutes). AC-OSS-04, verified-only loader cases, input-hash short-circuit and competition ranks with ties/inactive exclusion pass. See [16.4 report](docs/reports/phase-16-prompt-16.4.md). **Prompt 16.5 READY. Phase 16 is not PASS.**
+
+Prompt 16.5 validation: AC-RDY-02 proves pending work leaves scores unchanged and approval equals the previewed delta; AC-RDY-05 proves threshold changes take effect after activation. Each named input source has a queued-job assertion. Guarded DB-CHECKS and final CHECKS passed **101 files / 1,117 tests**, formatting, lint, typecheck and builds. AUTHZ passed **15/15**. Full E2E passed **128 tests with 2 established skips** (8.3 minutes), including desktop and 390 px review previews. See [16.5 report](docs/reports/phase-16-prompt-16.5.md). **Prompt 16.6 READY. Phase 16 is not PASS.**
 
 ### Phase 15: Academic records and assessment scores (PASS, 2026-12-01)
 

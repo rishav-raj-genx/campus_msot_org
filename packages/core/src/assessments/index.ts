@@ -17,6 +17,7 @@ import {
   type PolicyEvalContext,
 } from "../authz";
 import { assertValidScope } from "../dal";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { getSetting, setSetting } from "../settings";
 import {
   assessmentContextSchema,
@@ -232,6 +233,7 @@ export async function applyAssessmentChanges(
       },
       tx,
     );
+    await enqueueStudentRecompute(row.studentId, tx);
     changed++;
   }
   return { changed };

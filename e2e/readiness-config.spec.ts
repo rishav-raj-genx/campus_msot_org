@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { and, eq, sql } from "drizzle-orm";
 
+import { transactionQueue } from "@campus-msot/core/jobs";
 import { schema } from "@campus-msot/db";
 
 import { openOwnerDb, provisionUser, removeUser, signIn, signInSuperAdmin } from "./support/hq";
@@ -121,6 +122,42 @@ test("HQ scoring draft blocks invalid weights and campus admin sees active weigh
     }
     await removeUser(db, hq.userId);
     await removeUser(db, admin.userId);
+    await pool.end();
+  }
+});
+
+test("dashboards show Scores updating while a full recompute is queued", async ({
+  page,
+}, testInfo) => {
+  const { db, pool, env } = openOwnerDb();
+  const [active] = await db
+    .select()
+    .from(schema.scoringConfigVersion)
+    .where(eq(schema.scoringConfigVersion.status, "active"));
+  if (!active) throw new Error("Missing seeded scoring configuration");
+  const jobId = await transactionQueue(db).send(
+    "readiness.recompute.all",
+    { configVersionId: active.id },
+    {
+      singletonKey: `rdy:e2e:updating:${testInfo.project.name}`,
+      startAfter: new Date(Date.now() + 60_000),
+    },
+  );
+  if (!jobId) throw new Error("Unable to queue test recomputation");
+  const hq = await signInSuperAdmin(
+    page,
+    db,
+    env.BETTER_AUTH_SECRET!,
+    `readiness-updating-${testInfo.project.name}`,
+  );
+  try {
+    await page.goto("/hq");
+    await expect(page.getByText("Scores updating…", { exact: true })).toBeVisible();
+  } finally {
+    await db.execute(
+      sql`DELETE FROM pgboss.job WHERE id = ${jobId} AND name = 'readiness.recompute.all'`,
+    );
+    await removeUser(db, hq.userId);
     await pool.end();
   }
 });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SCORING_CONFIG_V1,
   computeReadiness,
+  scoringAsOfDate,
   scoringConfigSchema,
   type ScoringConfig,
   type ScoringInputs,
@@ -36,6 +37,20 @@ function config(mutator?: (value: ScoringConfig) => void): ScoringConfig {
 }
 
 describe("computeReadiness", () => {
+  it("uses the IST calendar date for the scheduled 02:30 recompute", () => {
+    expect(scoringAsOfDate(new Date("2026-12-01T21:00:00.000Z"))).toBe("2026-12-02");
+    expect(scoringAsOfDate(new Date("2026-12-01T01:00:00.000Z"))).toBe("2026-12-01");
+  });
+
+  it("limits assessment next-step gains to the affected component", () => {
+    const result = computeReadiness(inputs(), DEFAULT_SCORING_CONFIG_V1);
+    expect(
+      result.explanation.nextSteps.find((step) => step.key === "dsa-assessment")?.potentialGain,
+    ).toBe(4);
+    expect(
+      result.explanation.nextSteps.find((step) => step.key === "dbms-assessment")?.potentialGain,
+    ).toBe(2.6);
+  });
   it("RDY-GOLD-01 exactly matches the documented worked example", () => {
     const result = computeReadiness(
       inputs({

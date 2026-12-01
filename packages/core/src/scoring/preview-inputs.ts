@@ -3,6 +3,7 @@ import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { getDb, schema, type Executor } from "@campus-msot/db";
 
 import { NotFoundError } from "../authz";
+import { scoringAsOfDate } from "./as-of";
 import { computeReadiness } from "./engine";
 
 import type { ScoringConfig } from "./config";
@@ -293,7 +294,7 @@ export async function previewScoringConfig(
     .limit(limit);
   const distribution: Record<string, number> = { Ready: 0, Almost: 0, "Needs Work": 0 };
   const movements: Record<string, number> = {};
-  const asOf = new Date().toISOString().slice(0, 10);
+  const asOf = scoringAsOfDate(new Date());
   for (const student of students) {
     const values = await loadScoringInputs(student.id, asOf, config, db);
     const from = computeReadiness(values, active).category;

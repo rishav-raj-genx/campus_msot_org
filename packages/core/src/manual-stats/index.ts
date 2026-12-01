@@ -15,6 +15,7 @@ import {
 } from "../authz";
 import { assertValidScope } from "../dal";
 import { createNotification } from "../notifications";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import {
   manualStatPayloadSchema,
   reviewManualStatsSchema,
@@ -217,6 +218,7 @@ export const submitManualStatsAction = action<
         target: schema.platformSyncState.externalAccountId,
         set: { status: "manual_pending", failureReason: null, adapterVersion: "manual-1" },
       });
+    await enqueueStudentRecompute(studentId, tx);
     return {
       id: submission.id,
       studentId,
@@ -444,6 +446,7 @@ export const reviewManualStatsAction = action<
         reason: input.studentReason ?? null,
       })
       .where(eq(schema.manualStatSubmission.id, row.submission.id));
+    await enqueueStudentRecompute(row.submission.studentId, tx);
     const label =
       payload.platform === "gfg"
         ? "GFG"

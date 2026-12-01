@@ -26,6 +26,7 @@ import {
   type NormalizedHandle,
   type ProfileHandlePlatform,
 } from "../profiles";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { archiveCodeforcesMetrics, enqueueCodeforcesSync } from "../sync/codeforces";
 import { validateCodeforcesLink } from "../sync/codeforces-client";
 import { enqueueGithubSync } from "../sync/github";
@@ -197,6 +198,7 @@ async function applyHandle(
       await clearGithubCurrent(tx, target.id);
       await mirrorGithubUrl(tx, target.id, null);
     }
+    await enqueueStudentRecompute(target.id, tx);
     return { ...base, status: "unlinked", before, after: null };
   }
 
@@ -211,6 +213,7 @@ async function applyHandle(
       .set({ handle: value.handle, profileUrl: value.url })
       .where(eq(externalAccount.id, current.id));
     if (platform === "github") await mirrorGithubUrl(tx, target.id, value.url);
+    await enqueueStudentRecompute(target.id, tx);
     return { ...base, status: "changed", before, after };
   }
 
@@ -265,6 +268,7 @@ async function applyHandle(
     throw error;
   }
   if (platform === "github") await mirrorGithubUrl(tx, target.id, value.url);
+  await enqueueStudentRecompute(target.id, tx);
   return { ...base, status: current ? "changed" : "linked", before, after };
 }
 

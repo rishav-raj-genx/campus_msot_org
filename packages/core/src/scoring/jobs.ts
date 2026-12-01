@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { scoringAsOfDate } from "./as-of";
 import { previewScoringConfig } from "./preview-inputs";
 import { recomputeAll, recomputeRanks, recomputeStudent } from "./recompute";
 import { getActiveScoringConfig, getScoringConfigVersion } from "./store";
@@ -32,11 +33,7 @@ export const recomputeStudentJob: JobDefinition<z.output<typeof studentJobSchema
   schema: studentJobSchema,
   singletonKey: (data) => `rdy:student:${data.studentId}`,
   async handler(data, context) {
-    const result = await recomputeStudent(
-      data.studentId,
-      new Date().toISOString().slice(0, 10),
-      context.db,
-    );
+    const result = await recomputeStudent(data.studentId, scoringAsOfDate(new Date()), context.db);
     return { ...result };
   },
 };
@@ -48,7 +45,7 @@ export const recomputeAllJob: JobDefinition<z.output<typeof allJobSchema>> = {
   singletonKey: () => "rdy:all",
   schedule: { cron: "30 2 * * *", data: {} },
   async handler(data, context) {
-    return recomputeAll(new Date().toISOString().slice(0, 10), data.configVersionId, context.db);
+    return recomputeAll(scoringAsOfDate(new Date()), data.configVersionId, context.db);
   },
 };
 

@@ -8,6 +8,7 @@ import { makeCampus, makeStudent, makeUser, newId } from "@campus-msot/db/test-f
 import { withRollback } from "@campus-msot/db/test-harness";
 
 import { scopeFor, type AuthenticatedViewer } from "../authz";
+import { clearStudentRecomputes, queuedStudentRecomputes } from "../scoring/test-queue";
 import {
   createGithubChallenge,
   consumeGithubChallenge,
@@ -104,9 +105,11 @@ describe("GitHub ownership storage and state", () => {
         handleNormalized: "demo-entered",
         profileUrl: "https://github.com/demo-entered",
       });
+      await clearStudentRecomputes(db, first.student.id);
       expect(
         await verifyGithubIdentity(first.scope, db, { id: "123", login: "DemoVerified" }),
       ).toMatchObject({ status: "mismatch", login: "DemoVerified" });
+      expect(await queuedStudentRecomputes(db, first.student.id)).toBe(1);
       const [account] = await db
         .select()
         .from(schema.externalAccount)
@@ -122,6 +125,7 @@ describe("GitHub ownership storage and state", () => {
         await verifyGithubIdentity(second.scope, db, { id: "123", login: "DemoVerified" }),
       ).toMatchObject({ status: "conflict" });
       expect(await db.select().from(schema.handleConflict)).toHaveLength(1);
+      await clearStudentRecomputes(db, first.student.id);
       await unlinkGithubAction(
         {},
         {
@@ -130,6 +134,7 @@ describe("GitHub ownership storage and state", () => {
           withTransaction: (fn) => db.transaction(fn),
         },
       );
+      expect(await queuedStudentRecomputes(db, first.student.id)).toBe(1);
       const [unlinked] = await db
         .select()
         .from(schema.externalAccount)

@@ -6,6 +6,7 @@ import { withRollback } from "@campus-msot/db/test-harness";
 
 import { scopeFor, type Viewer } from "../authz";
 import { seedAuthzFixtures } from "../authz/testing";
+import { queuedStudentRecomputes } from "../scoring/test-queue";
 import {
   createAcademicImportContract,
   runDryRunImport,
@@ -145,6 +146,7 @@ describe("academic CSV import", () => {
         deps(db, w.fixtures.sa.viewer),
       );
       expect(result.outcome).toBe("applied");
+      expect(await queuedStudentRecomputes(db, w.fixtures.stuG1.studentId!)).toBe(1);
       const [profile] = await db.select().from(schema.academicProfile);
       expect(profile?.cgpa).toBe("8.50");
       const audits = await db

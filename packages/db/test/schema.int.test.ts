@@ -675,7 +675,7 @@ describe("plan.md §9.1 conventions", () => {
     const { rows } = await testOwnerPool().query<{ t: string }>(
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
-    // Tables delivered through Phase 16.3.
+    // Tables delivered through Phase 16.4.
     expect(rows.map((r) => r.t)).toEqual([
       "academic_profile",
       "academic_session",
@@ -719,6 +719,7 @@ describe("plan.md §9.1 conventions", () => {
       "project",
       "provider_request_clock",
       "rate_limit_bucket",
+      "readiness_score_current",
       "role_assignment",
       "scoring_config_version",
       "section",

@@ -7,6 +7,8 @@ import { expectPgError, withRollback } from "@campus-msot/db/test-harness";
 import { writeAudit } from "../audit";
 import { ANONYMOUS_VIEWER, scopeFor, type ActionRuntimeDeps, type Viewer } from "../authz";
 import { seedAuthzFixtures } from "../authz/testing";
+import { DEFAULT_SCORING_CONFIG_V1, previewWorkImpact, recomputeStudent } from "../scoring";
+import { clearStudentRecomputes, queuedStudentRecomputes } from "../scoring/test-queue";
 import {
   createWorkDraftAction,
   deleteWorkAction,
@@ -60,6 +62,50 @@ async function submitted(db: Executor) {
   return { ...ctx, item };
 }
 describe("work domain and database acceptance", () => {
+  it("AC-RDY-02 leaves pending work unscored and verification matches the impact preview", () =>
+    withRollback(async (db) => {
+      const { own, admin, world } = await setup(db);
+      const studentId = world.fixtures.stuG1.studentId!;
+      await db
+        .insert(schema.scoringConfigVersion)
+        .values({ version: 1, status: "active", config: DEFAULT_SCORING_CONFIG_V1 })
+        .onConflictDoNothing({ target: schema.scoringConfigVersion.version });
+      await recomputeStudent(studentId, "2026-12-01", db, false);
+      const [baseline] = await db
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      const item = await submitNewWork(project, own);
+      const pending = await recomputeStudent(studentId, "2026-12-01", db, false);
+      expect(pending.changed).toBe(false);
+      const preview = await previewWorkImpact({ ...target(item), ...approved }, "2026-12-01", db);
+      expect(preview.totalBefore).toBe(Number(baseline!.total));
+      expect(preview.area).toBe("projectsGithub");
+      const [stillPending] = await db
+        .select({ status: schema.workItem.status })
+        .from(schema.workItem)
+        .where(eq(schema.workItem.id, item.id));
+      expect(stillPending?.status).toBe("pending");
+      const [beforeDecision] = await db
+        .select({ total: schema.readinessScoreCurrent.total })
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(beforeDecision?.total).toBe(baseline!.total);
+      await reviewWorkAction({ ...target(item), ...approved }, admin);
+      await recomputeStudent(studentId, "2026-12-01", db, false);
+      const [actual] = await db
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(Number(actual!.projectsGithub)).toBe(preview.areaAfter);
+      expect(Number(actual!.total)).toBe(preview.totalAfter);
+      expect(actual!.category).toBe(preview.categoryAfter);
+      const jobs = await db.execute<{ count: number }>(sql`
+        SELECT count(*)::int AS count FROM pgboss.job
+        WHERE name = 'readiness.recompute.student' AND data->>'studentId' = ${studentId}
+      `);
+      expect(jobs.rows[0]!.count).toBe(1);
+    }));
   it("atomically submits new work and rolls back creation when submission audit fails", () =>
     withRollback(async (db) => {
       const { own } = await setup(db);
@@ -363,6 +409,7 @@ describe("work domain and database acceptance", () => {
         .from(schema.workItem)
         .where(eq(schema.workItem.id, correction.id));
       expect(linked?.supersedesId).toBe(item.id);
+      await clearStudentRecomputes(db, world.fixtures.stuG1.studentId!);
       await reviewWorkAction(
         {
           ...target(correction),
@@ -372,6 +419,7 @@ describe("work domain and database acceptance", () => {
         },
         admin,
       );
+      expect(await queuedStudentRecomputes(db, world.fixtures.stuG1.studentId!)).toBe(1);
       const self = await scopeFor(world.fixtures.stuG1.viewer, "profile", "read", { db });
       expect((await getWorkItem(self, item.id, db)).item.status).toBe("verified");
       const rejected = await getWorkItem(self, correction.id, db);
@@ -381,7 +429,21 @@ describe("work domain and database acceptance", () => {
         { ...target(correction), content: { ...project, title: "Final correction" } },
         own,
       );
+      await db
+        .insert(schema.scoringConfigVersion)
+        .values({ version: 1, status: "active", config: DEFAULT_SCORING_CONFIG_V1 })
+        .onConflictDoNothing({ target: schema.scoringConfigVersion.version });
+      const studentId = world.fixtures.stuG1.studentId!;
+      const impact = await previewWorkImpact({ ...target(revised), ...approved }, "2026-12-01", db);
+      await clearStudentRecomputes(db, studentId);
       await reviewWorkAction({ ...target(revised), ...approved }, admin);
+      expect(await queuedStudentRecomputes(db, studentId)).toBe(1);
+      await recomputeStudent(studentId, "2026-12-01", db, false);
+      const [score] = await db
+        .select()
+        .from(schema.readinessScoreCurrent)
+        .where(eq(schema.readinessScoreCurrent.studentId, studentId));
+      expect(Number(score!.total)).toBe(impact.totalAfter);
       await expect(getWorkItem(self, item.id, db)).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect((await getWorkItem(self, revised.id, db)).item.status).toBe("verified");
       const [original] = await db

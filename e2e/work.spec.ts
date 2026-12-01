@@ -179,6 +179,12 @@ test("My Work: links-only forms, lifecycle, correction and owner isolation", asy
       if (decision === "Verify") {
         await reviewPage.getByLabel("Mentor rating", { exact: true }).fill("4");
         await reviewPage.getByLabel("Live link works").check();
+        await reviewPage.getByRole("button", { name: "Preview impact" }).click();
+        await expect(
+          reviewPage.getByRole("status").filter({ hasText: "Readiness impact if verified" }),
+        ).toContainText("Projects & GitHub");
+        await expect(reviewPage.getByLabel("Mentor rating", { exact: true })).toHaveValue("4");
+        await expect(reviewPage.getByLabel("Live link works")).toBeChecked();
       } else {
         await reviewPage.getByRole("button", { name: "Reject", exact: true }).click();
         await expect(

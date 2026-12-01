@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { scoresUpdating } from "@campus-msot/core/scoring";
+
 import { visibleNav, HQ_NAV } from "@/components/shells/nav-config";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
 
@@ -12,6 +14,7 @@ export default async function HqHomePage() {
   if (!access.allowed) return null;
   // Only modules that are live are listed (nav-config convention: no dead links).
   const modules = visibleNav(HQ_NAV).filter((item) => item.href !== "/hq");
+  const updating = await scoresUpdating();
 
   return (
     <div className="flex flex-col gap-6">
@@ -21,6 +24,11 @@ export default async function HqHomePage() {
       </div>
 
       <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-card-bg p-5">
+        {updating ? (
+          <p role="status" className="rounded border border-border-strong p-3">
+            Scores updating…
+          </p>
+        ) : null}
         <h2 className="text-base font-semibold">Available modules</h2>
         {modules.length > 0 ? (
           <ul className="flex flex-col gap-1">
@@ -34,8 +42,8 @@ export default async function HqHomePage() {
           </ul>
         ) : null}
         <p className="text-sm text-text-muted">
-          Your Super Admin session with TOTP MFA is active. The cross-campus overview, students,
-          academics, readiness configuration and reports arrive in later phases.
+          Your Super Admin session with TOTP MFA is active. The cross-campus overview and reports
+          arrive in later phases.
         </p>
       </section>
     </div>

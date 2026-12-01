@@ -99,51 +99,111 @@ function assessment(
 function nextSteps(
   config: ScoringConfig,
   scores: Record<ReadinessArea, AreaScore>,
+  inputs: ScoringInputs,
 ): readonly NextStep[] {
+  const projectScores = inputs.projects
+    .map((project) =>
+      clamp01(
+        config.projectsGithub.perProject.mentorRating *
+          (nonNegative(project.mentorRating) / config.projectsGithub.mentorRatingMax) +
+          config.projectsGithub.perProject.liveLink * Number(project.liveLinkOk) +
+          config.projectsGithub.perProject.realUsers * Number(project.realUsersConfirmed),
+      ),
+    )
+    .sort((left, right) => right - left)
+    .slice(0, config.projectsGithub.bestN);
+  const lowestTopProject =
+    projectScores.length < config.projectsGithub.bestN
+      ? 0
+      : projectScores[projectScores.length - 1]!;
   const rules: readonly {
     key: string;
     area: ReadinessArea;
     label: string;
     actionability: number;
+    gain: number;
   }[] = [
-    { key: "dsa-assessment", area: "dsa", label: "Take the DSA assessment", actionability: 1 },
+    {
+      key: "dsa-assessment",
+      area: "dsa",
+      label: "Take the DSA assessment",
+      actionability: 1,
+      gain:
+        config.weights.dsa *
+        config.dsa.mockShare *
+        (1 - normalise(inputs.assessments[config.dsa.mockAssessment])),
+    },
     {
       key: "dbms-assessment",
       area: "csFundamentals",
       label: "Take the DBMS assessment",
       actionability: 0.95,
+      gain:
+        (config.weights.csFundamentals *
+          config.csFundamentals.coreShare *
+          (1 - normalise(inputs.assessments.dbms))) /
+        config.csFundamentals.core.length,
     },
     {
       key: "project",
       area: "projectsGithub",
       label: "Submit a deployed project for review",
       actionability: 0.9,
+      gain:
+        (config.weights.projectsGithub *
+          config.projectsGithub.projectsShare *
+          (1 - lowestTopProject)) /
+        config.projectsGithub.bestN,
     },
-    { key: "github", area: "openSource", label: "Link GitHub", actionability: 0.85 },
+    {
+      key: "github",
+      area: "openSource",
+      label: "Link GitHub and merge qualifying external PRs",
+      actionability: 0.85,
+      gain: config.weights.openSource - scores.openSource.display,
+    },
     {
       key: "communication",
       area: "communicationAptitude",
       label: "Take the aptitude assessment",
       actionability: 0.8,
+      gain:
+        config.weights.communicationAptitude *
+        config.communicationAptitude.aptitude *
+        (1 - normalise(inputs.assessments.aptitude)),
     },
     {
       key: "hackathon",
       area: "hackathons",
-      label: "Submit a hackathon achievement for verification",
+      label: "Verify an international hackathon win",
       actionability: 0.7,
+      gain:
+        (config.weights.hackathons *
+          config.hackathons.levels.international *
+          config.hackathons.results.winner) /
+        config.hackathons.pointsForFull,
     },
     {
       key: "academics",
       area: "academics",
-      label: "Update your academic record",
+      label: "Update CGPA and MST/UT records and clear backlogs",
       actionability: 0.65,
+      gain: config.weights.academics - scores.academics.display,
     },
   ];
   return rules
     .map((rule) => {
       const score = scores[rule.area];
-      const potentialGain = Math.round((score.max - score.display) * 10) / 10;
-      return { ...rule, potentialGain, priority: potentialGain * rule.actionability };
+      const potentialGain = Math.max(
+        0,
+        Math.min(score.max - score.display, roundTenthsHalfUp(rule.gain) / 10),
+      );
+      const { gain: _gain, ...step } = rule;
+      return {
+        ...step,
+        potentialGain,
+        priority: (score.max - score.display) * rule.actionability,
+      };
     })
     .filter((value) => value.potentialGain > 0)
     .sort((left, right) => right.priority - left.priority || left.key.localeCompare(right.key))
@@ -418,7 +478,7 @@ export function computeReadiness(inputs: ScoringInputs, config: ScoringConfig): 
         ReadinessArea,
         AreaExplanation
       >,
-      nextSteps: nextSteps(config, areas),
+      nextSteps: nextSteps(config, areas, inputs),
     },
   };
 }

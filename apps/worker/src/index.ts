@@ -9,7 +9,12 @@ import {
 } from "@campus-msot/core/jobs";
 import { createLogger } from "@campus-msot/core/log";
 import { manualStatsMaintenanceJob } from "@campus-msot/core/manual-stats";
-import { fullPreviewJob, ranksJob, recomputeAllJob, recomputeStudentJob } from "@campus-msot/core/scoring";
+import {
+  fullPreviewJob,
+  ranksJob,
+  recomputeAllJob,
+  recomputeStudentJob,
+} from "@campus-msot/core/scoring";
 import {
   canaryJob,
   codeforcesJobs,

@@ -21,6 +21,7 @@ import { assertValidScope } from "../dal";
 import { RuleViolationError } from "../dal/rules";
 import { transactionQueue, type JobDefinition } from "../jobs";
 import { hashRateLimitKey } from "../ratelimit";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { getSetting } from "../settings";
 import { runtimeCodeforcesAdapter } from "./codeforces-client";
 import { ensureSyncState, recordAdapterResult } from "./persist";
@@ -80,6 +81,7 @@ export async function archiveCodeforcesMetrics(tx: Executor, studentId: string):
         eq(schema.codingMetricsCurrent.platform, "codeforces"),
       ),
     );
+  await enqueueStudentRecompute(studentId, tx);
 }
 
 export function codeforcesJobs(adapter: CodeforcesAdapter) {

@@ -6,6 +6,7 @@ import { expectPgError, withRollback } from "@campus-msot/db/test-harness";
 
 import { scopeFor, type Viewer } from "../authz";
 import { seedAuthzFixtures } from "../authz/testing";
+import { queuedStudentRecomputes } from "../scoring/test-queue";
 import {
   academicHistoryAction,
   getAcademicGrid,
@@ -48,6 +49,7 @@ describe("HQ academic transactional grid", () => {
         sa,
       );
       expect(result.changedCells).toBe(2);
+      expect(await queuedStudentRecomputes(db, studentId)).toBe(1);
       const history = await academicHistoryAction({ studentId }, sa);
       expect(history).toHaveLength(2);
       expect(history.map((r) => r.after)).toEqual(

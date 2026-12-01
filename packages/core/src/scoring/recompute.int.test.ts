@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { schema, type Executor } from "@campus-msot/db";
@@ -14,9 +14,19 @@ import {
 } from "@campus-msot/db/test-fixtures";
 import { withRollback } from "@campus-msot/db/test-harness";
 
+import { transactionQueue } from "../jobs/client";
 import { DEFAULT_SCORING_CONFIG_V1 } from "./config";
+import { computeReadiness } from "./engine";
+import { recomputeAllJob } from "./jobs";
 import { loadScoringInputs } from "./preview-inputs";
-import { recomputeRanks, recomputeStudent } from "./recompute";
+import {
+  enqueueRanks,
+  enqueueStudentRecompute,
+  recomputeAll,
+  recomputeRanks,
+  recomputeStudent,
+  scoresUpdating,
+} from "./recompute";
 
 const asOf = "2026-12-01";
 
@@ -137,6 +147,7 @@ describe("loadScoringInputs verified-only rules", () => {
       });
       const read = () => loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db);
       expect((await read()).leetcode.state).toBe("manual_pending");
+      expect(computeReadiness(await read(), DEFAULT_SCORING_CONFIG_V1).areas.dsa.display).toBe(0);
       await db
         .update(schema.platformSyncState)
         .set({ status: "manual_verified" })
@@ -162,6 +173,37 @@ describe("loadScoringInputs verified-only rules", () => {
         .set({ solvedHard: null })
         .where(eq(schema.codingMetricsCurrent.studentId, student.id));
       expect((await read()).leetcode.state).toBe("failed");
+      const gfg = await makeExternalAccount(db, student.id, {
+        platform: "gfg",
+        profileUrl: "https://www.geeksforgeeks.org/user/test-user/",
+      });
+      await db
+        .insert(schema.platformSyncState)
+        .values({ externalAccountId: gfg.id, status: "manual_verified" });
+      await db.insert(schema.codingMetricsCurrent).values({
+        studentId: student.id,
+        platform: "gfg",
+        solvedTotal: 25,
+        source: "manual",
+        verifiedBy: user.id,
+        asOf: new Date(asOf),
+      });
+      expect((await read()).gfg).toMatchObject({ solved: 25, state: "manual_verified" });
+      const codeforces = await makeExternalAccount(db, student.id, { platform: "codeforces" });
+      await db
+        .insert(schema.platformSyncState)
+        .values({ externalAccountId: codeforces.id, status: "stale" });
+      await db.insert(schema.codingMetricsCurrent).values({
+        studentId: student.id,
+        platform: "codeforces",
+        rating: 1100,
+        source: "api",
+        asOf: new Date(asOf),
+      });
+      expect((await read()).platformRatings.codeforces).toMatchObject({
+        current: 1100,
+        state: "api_stale",
+      });
     }));
 
   it("counts only verified current-version work with reviewer controls", () =>
@@ -210,13 +252,53 @@ describe("loadScoringInputs verified-only rules", () => {
         .update(schema.workItem)
         .set({ status: "verified", verifiedAt: new Date(asOf) })
         .where(eq(schema.workItem.id, verified[0]!.id));
-      const [program] = await db.insert(schema.workItem).values({ studentId: student.id, campusId: campus.id, kind: "oss_program", status: "pending", title: "GSoC" }).returning();
-      const [hackathon] = await db.insert(schema.workItem).values({ studentId: student.id, campusId: campus.id, kind: "hackathon", status: "pending", title: "Hackathon" }).returning();
-      await db.insert(schema.ossProgram).values({ workItemId: program!.id, program: "gsoc", year: 2026, org: "Test Org", proofUrl: "https://example.test/gsoc" });
-      await db.insert(schema.hackathonEntry).values({ workItemId: hackathon!.id, eventName: "Test Hackathon", organiser: "Test Org", level: "national", result: "finalist", eventDate: asOf, proofUrl: "https://example.test/hackathon" });
+      const [program] = await db
+        .insert(schema.workItem)
+        .values({
+          studentId: student.id,
+          campusId: campus.id,
+          kind: "oss_program",
+          status: "pending",
+          title: "GSoC",
+        })
+        .returning();
+      const [hackathon] = await db
+        .insert(schema.workItem)
+        .values({
+          studentId: student.id,
+          campusId: campus.id,
+          kind: "hackathon",
+          status: "pending",
+          title: "Hackathon",
+        })
+        .returning();
+      await db.insert(schema.ossProgram).values({
+        workItemId: program!.id,
+        program: "gsoc",
+        year: 2026,
+        org: "Test Org",
+        proofUrl: "https://example.test/gsoc",
+      });
+      await db.insert(schema.hackathonEntry).values({
+        workItemId: hackathon!.id,
+        eventName: "Test Hackathon",
+        organiser: "Test Org",
+        level: "national",
+        result: "finalist",
+        eventDate: asOf,
+        proofUrl: "https://example.test/hackathon",
+      });
       for (const item of [program!, hackathon!]) {
-        await db.insert(schema.workReview).values({ workItemId: item.id, itemVersion: 1, reviewerUserId: user.id, decision: "verified" });
-        await db.update(schema.workItem).set({ status: "verified", verifiedAt: new Date(asOf) }).where(eq(schema.workItem.id, item.id));
+        await db.insert(schema.workReview).values({
+          workItemId: item.id,
+          itemVersion: 1,
+          reviewerUserId: user.id,
+          decision: "verified",
+        });
+        await db
+          .update(schema.workItem)
+          .set({ status: "verified", verifiedAt: new Date(asOf) })
+          .where(eq(schema.workItem.id, item.id));
       }
       const inputs = await loadScoringInputs(student.id, asOf, DEFAULT_SCORING_CONFIG_V1, db);
       expect(inputs.projects).toEqual([
@@ -336,6 +418,44 @@ describe("loadScoringInputs verified-only rules", () => {
 });
 
 describe("recomputation and ranks", () => {
+  it("full recompute persists active students, removes inactive current rows, and queues ranks", () =>
+    withRollback(async (db) => {
+      const { campus, batch, student } = await setup(db);
+      const inactive = await makeStudent(db, campus.id, { status: "inactive" });
+      await db.insert(schema.enrolment).values({
+        studentId: inactive.id,
+        batchId: batch.id,
+        startsOn: "2026-01-01",
+        reason: "admission",
+        isActive: true,
+      });
+      const [config] = await db
+        .select()
+        .from(schema.scoringConfigVersion)
+        .where(eq(schema.scoringConfigVersion.status, "active"));
+      await db.insert(schema.readinessScoreCurrent).values({
+        studentId: inactive.id,
+        configVersionId: config!.id,
+        total: "50",
+        academics: "0",
+        dsa: "0",
+        projectsGithub: "0",
+        csFundamentals: "0",
+        openSource: "0",
+        hackathons: "0",
+        communicationAptitude: "0",
+        category: "Almost",
+        explanation: {},
+        inputHash: randomUUID(),
+      });
+      expect(await recomputeAll(asOf, config!.id, db)).toEqual({ changed: 1, skipped: false });
+      const rows = await db.select().from(schema.readinessScoreCurrent);
+      expect(rows.map((row) => row.studentId)).toEqual([student.id]);
+      const queued = await db.execute<{ count: number }>(
+        sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name = 'readiness.ranks' AND state = 'created'`,
+      );
+      expect(queued.rows[0]?.count).toBe(1);
+    }));
   it("short-circuits unchanged input hash and writes after an official input change", () =>
     withRollback(async (db) => {
       const { student, user } = await setup(db);
@@ -358,6 +478,48 @@ describe("recomputation and ranks", () => {
       const third = await recomputeStudent(student.id, asOf, db, false);
       expect(third.changed).toBe(true);
       expect(third.inputHash).not.toBe(first.inputHash);
+      const [active] = await db
+        .select()
+        .from(schema.scoringConfigVersion)
+        .where(eq(schema.scoringConfigVersion.status, "active"));
+      await db
+        .update(schema.scoringConfigVersion)
+        .set({ status: "retired" })
+        .where(eq(schema.scoringConfigVersion.id, active!.id));
+      await db
+        .insert(schema.scoringConfigVersion)
+        .values({ version: 2, status: "active", config: DEFAULT_SCORING_CONFIG_V1 });
+      expect((await recomputeStudent(student.id, asOf, db, false)).changed).toBe(true);
+    }));
+
+  it("debounces student and rank jobs and exposes the full-run updating flag", () =>
+    withRollback(async (db) => {
+      const { student } = await setup(db);
+      expect(recomputeAllJob.schedule).toEqual({ cron: "30 2 * * *", data: {} });
+      const studentJobId = await enqueueStudentRecompute(student.id, db);
+      expect(studentJobId).toBeTruthy();
+      const rankJobId = await enqueueRanks(db);
+      expect(rankJobId).toBeTruthy();
+      const rows = await db.execute<{ name: string; delay_seconds: number }>(sql`
+        SELECT name, extract(epoch FROM (start_after - now()))::int AS delay_seconds
+        FROM pgboss.job WHERE id IN (${studentJobId}, ${rankJobId})
+      `);
+      expect(
+        rows.rows.find((row) => row.name === "readiness.recompute.student")?.delay_seconds,
+      ).toBeGreaterThan(45);
+      expect(
+        rows.rows.find((row) => row.name === "readiness.ranks")?.delay_seconds,
+      ).toBeGreaterThan(285);
+      expect(await scoresUpdating(db)).toBe(false);
+      await transactionQueue(db).send("readiness.recompute.all", {
+        configVersionId: (
+          await db
+            .select({ id: schema.scoringConfigVersion.id })
+            .from(schema.scoringConfigVersion)
+            .where(eq(schema.scoringConfigVersion.status, "active"))
+        )[0]!.id,
+      });
+      expect(await scoresUpdating(db)).toBe(true);
     }));
 
   it("uses competition ranks across batch, campus, MSOT and year; excludes inactive students", () =>

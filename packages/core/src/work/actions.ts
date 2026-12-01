@@ -15,6 +15,7 @@ import {
   type Viewer,
 } from "../authz";
 import { createNotification } from "../notifications";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import {
   editWorkSchema,
   reviewWorkSchema,
@@ -387,6 +388,7 @@ export const reviewWorkAction = action<typeof reviewWorkSchema, WorkPolicy, Work
       .where(eq(schema.workItem.id, item.id))
       .returning();
     if (!updated) throw new Error("Work review failed.");
+    await enqueueStudentRecompute(item.studentId, tx);
     const [owner] = await tx
       .select({ userId: schema.student.userId })
       .from(schema.student)

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { schema, withTransaction, type Executor } from "@campus-msot/db";
 
 import { createNotification } from "../notifications";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { getSetting } from "../settings";
 
 import type { JobDefinition } from "../jobs";
@@ -37,7 +38,10 @@ async function runManualStatsMaintenanceInTransaction(
   const thresholds = await getSetting(db, "sync.stalenessThresholds");
   const staleBefore = new Date(now.getTime() - thresholds.manualDays * DAY_MS);
   const staleCandidates = await db
-    .select({ accountId: schema.platformSyncState.externalAccountId })
+    .select({
+      accountId: schema.platformSyncState.externalAccountId,
+      studentId: schema.externalAccount.studentId,
+    })
     .from(schema.platformSyncState)
     .innerJoin(
       schema.externalAccount,
@@ -68,6 +72,7 @@ async function runManualStatsMaintenanceInTransaction(
           staleCandidates.map((row) => row.accountId),
         ),
       );
+    for (const candidate of staleCandidates) await enqueueStudentRecompute(candidate.studentId, db);
   }
 
   const reminderBefore = new Date(now.getTime() - 30 * DAY_MS);

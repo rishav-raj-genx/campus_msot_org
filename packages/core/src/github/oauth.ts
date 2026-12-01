@@ -26,6 +26,7 @@ import { setOwnHandle } from "../dal/external-accounts";
 import { assertValidScope } from "../dal/index";
 import { recomputeOssMetrics } from "../oss/store";
 import { consume, hashRateLimitKey } from "../ratelimit";
+import { enqueueStudentRecompute } from "../scoring/recompute";
 import { enqueueGithubSync } from "../sync/github";
 
 const { githubOauthState: states, student, externalAccount, handleConflict } = schema;
@@ -201,6 +202,7 @@ export async function verifyGithubIdentity(
       ),
     );
   await recomputeOssMetrics(db, subject.id);
+  await enqueueStudentRecompute(subject.id, db);
   await enqueueGithubSync(db, subject.id);
   return {
     studentId: subject.id,
@@ -266,6 +268,7 @@ export const unlinkGithubAction = action<
         ),
       );
     await recomputeOssMetrics(tx, subject.id);
+    await enqueueStudentRecompute(subject.id, tx);
     return { studentId: subject.id, campusId: subject.campusId, status: "unlinked", login: null };
   },
 );

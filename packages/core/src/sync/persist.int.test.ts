@@ -14,6 +14,7 @@ import {
   type PlatformAdapter,
 } from "@campus-msot/integrations";
 
+import { clearStudentRecomputes, queuedStudentRecomputes } from "../scoring/test-queue";
 import { setSetting } from "../settings";
 import { canaryJob, staleSweepJob } from "./jobs";
 import {
@@ -100,6 +101,7 @@ describe("sync persistence (Prompt 11.3, P11-AC-2)", () => {
         metricsWritten: true,
         state: { status: "ok" },
       });
+      expect(await queuedStudentRecomputes(tx, student.id)).toBe(1);
       const stored = await metricsRow(tx, student.id);
       expect(stored).toMatchObject({
         platform: "codeforces",
@@ -126,6 +128,7 @@ describe("sync persistence (Prompt 11.3, P11-AC-2)", () => {
         adapterVersion: "test-1",
       });
 
+      await clearStudentRecomputes(tx, student.id);
       const failed = await recordAdapterResult(tx, {
         externalAccountId: account.id,
         result: { ok: false, error: "blocked" },
@@ -133,6 +136,7 @@ describe("sync persistence (Prompt 11.3, P11-AC-2)", () => {
         now: at(13),
       });
       expect(failed).toMatchObject({ recorded: true, metricsWritten: false });
+      expect(await queuedStudentRecomputes(tx, student.id)).toBe(1);
       expect(await metricsRow(tx, student.id)).toMatchObject({ rating: 1543, asOf: T0 });
       expect(await syncRow(tx, account.id)).toMatchObject({
         status: "fetch_failed",
