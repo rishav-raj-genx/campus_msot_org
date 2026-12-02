@@ -12,6 +12,7 @@ export function StudentDetailTabs({
   initial,
   profilePanel,
   codingPanel,
+  readinessPanel,
   academicPanel,
   activityPanel,
   openSourcePanel,
@@ -20,6 +21,7 @@ export function StudentDetailTabs({
   readonly initial: StudentDetailTab;
   readonly profilePanel: ReactNode;
   readonly codingPanel?: ReactNode;
+  readonly readinessPanel?: ReactNode;
   readonly academicPanel?: ReactNode;
   readonly activityPanel: ReactNode;
   readonly openSourcePanel?: ReactNode;
@@ -30,6 +32,7 @@ export function StudentDetailTabs({
       <TabsList aria-label="Student record sections">
         <TabsTrigger value="profile">Profile &amp; Roster</TabsTrigger>
         <TabsTrigger value="coding">Coding</TabsTrigger>
+        <TabsTrigger value="readiness">Readiness</TabsTrigger>
         {academicPanel && <TabsTrigger value="academics">Academic summary</TabsTrigger>}
         <TabsTrigger value="activity">Activity</TabsTrigger>
         <TabsTrigger value="open-source">Open Source</TabsTrigger>
@@ -39,6 +42,9 @@ export function StudentDetailTabs({
       </TabsList>
       <TabsContent value="profile">{profilePanel}</TabsContent>
       <TabsContent value="coding">{codingPanel ?? "No coding data available."}</TabsContent>
+      <TabsContent value="readiness">
+        {readinessPanel ?? "No readiness score available."}
+      </TabsContent>
       {academicPanel && <TabsContent value="academics">{academicPanel}</TabsContent>}
       <TabsContent value="activity">{activityPanel}</TabsContent>
       <TabsContent value="open-source">

@@ -15,6 +15,12 @@ export default async function HqHomePage() {
   // Only modules that are live are listed (nav-config convention: no dead links).
   const modules = visibleNav(HQ_NAV).filter((item) => item.href !== "/hq");
   const updating = await scoresUpdating();
+  const ist = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "2-digit",
+  }).format(new Date());
+  const quarterEnd = ["31/03", "30/06", "30/09", "31/12"].includes(ist);
 
   return (
     <div className="flex flex-col gap-6">
@@ -24,6 +30,15 @@ export default async function HqHomePage() {
       </div>
 
       <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-card-bg p-5">
+        {quarterEnd ? (
+          <p role="status" className="rounded border border-border-strong p-3">
+            Quarter end: review scores and{" "}
+            <Link href="/hq/readiness/snapshots" className="text-accent-text underline">
+              create a readiness snapshot
+            </Link>
+            .
+          </p>
+        ) : null}
         {updating ? (
           <p role="status" className="rounded border border-border-strong p-3">
             Scores updating…

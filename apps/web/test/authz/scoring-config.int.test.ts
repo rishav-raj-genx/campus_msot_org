@@ -3,8 +3,13 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import { can } from "@campus-msot/core/authz";
-import { schema, seedAuthzFixtures, withAuthzRollback } from "@campus-msot/core/authz/testing";
+import { can, scopeFor } from "@campus-msot/core/authz";
+import {
+  findForbiddenKeys,
+  schema,
+  seedAuthzFixtures,
+  withAuthzRollback,
+} from "@campus-msot/core/authz/testing";
 import {
   DEFAULT_SCORING_CONFIG_V1,
   activateScoringConfigAction,
@@ -14,11 +19,39 @@ import {
   recomputeRanks,
   recomputeStudent,
   saveScoringConfigDraftAction,
+  getOwnStudentReadiness,
 } from "@campus-msot/core/scoring";
 
 import { probeDeps } from "./hq-probes";
 
 describe("scoring configuration", () => {
+  it("projects only own cohort readiness, never campus or MSOT ranks", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtures = await seedAuthzFixtures(tx);
+      const viewer = fixtures.fixtures.stuG1.viewer;
+      await tx
+        .insert(schema.scoringConfigVersion)
+        .values({ version: 1, status: "active", config: DEFAULT_SCORING_CONFIG_V1 })
+        .onConflictDoNothing({ target: schema.scoringConfigVersion.version });
+      await recomputeStudent(viewer.student!.id, "2026-12-01", tx, false);
+      const scope = await scopeFor(viewer, "readiness", "read", { db: tx, studentContext: true });
+      const result = await getOwnStudentReadiness(viewer, scope, tx);
+      expect(result.score?.areas).toHaveLength(7);
+      expect(
+        findForbiddenKeys(result, [
+          "campusRank",
+          "campusSize",
+          "msotRank",
+          "msotSize",
+          "msotYearRank",
+          "campus_rank",
+          "msot_rank",
+        ]),
+      ).toEqual([]);
+      await expect(
+        getOwnStudentReadiness(fixtures.fixtures.stuG2.viewer, scope, tx),
+      ).rejects.toThrow();
+    }));
   it("denies a student permission to read another student's readiness", () =>
     withAuthzRollback(async (tx) => {
       const fixtures = await seedAuthzFixtures(tx);

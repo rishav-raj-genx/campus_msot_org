@@ -78,7 +78,7 @@ export const SETTINGS = {
     description: 'Deadline window that marks an opportunity "closing soon" (§11.6).',
     consumer: "Phase 18 (opportunities)",
   }),
-  "opportunities.autoArchiveAfterDeadlineDays": define({
+  "opportunities.autoArchiveDays": define({
     schema: positiveInt(365),
     default: 14,
     description: "Days after the deadline before an opportunity is auto-archived (§11.6).",

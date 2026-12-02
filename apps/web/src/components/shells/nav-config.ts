@@ -74,7 +74,7 @@ export const MEMBER_NAV: readonly NavItem[] = [
     id: "opportunities",
     label: "Opportunities",
     href: "/app/opportunities",
-    status: "planned",
+    status: "live",
     deliveredBy: "Phase 18",
   },
   { id: "me", label: "Me", href: "/app/me/profile", status: "live", deliveredBy: "Phase 10" },
@@ -128,20 +128,41 @@ export const ADMIN_NAV: readonly NavItem[] = [
     id: "readiness",
     label: "Readiness",
     href: "/admin/readiness",
-    status: "planned",
-    deliveredBy: "Phase 16",
+    status: "live",
+    deliveredBy: "Phase 17",
   },
   {
     id: "opportunities",
     label: "Opportunities",
     href: "/admin/opportunities",
-    status: "planned",
+    status: "live",
     deliveredBy: "Phase 18",
   },
   { id: "team", label: "Team", href: "/admin/team", status: "planned", deliveredBy: "Phase 21" },
 ];
 
 export const HQ_NAV: readonly NavItem[] = [
+  {
+    id: "opportunities",
+    label: "Opportunities",
+    href: "/hq/opportunities",
+    status: "live",
+    deliveredBy: "Phase 18",
+  },
+  {
+    id: "readiness",
+    label: "Readiness",
+    href: "/hq/readiness",
+    status: "live",
+    deliveredBy: "Phase 17",
+  },
+  {
+    id: "readiness-snapshots",
+    label: "Quarterly snapshots",
+    href: "/hq/readiness/snapshots",
+    status: "live",
+    deliveredBy: "Phase 17",
+  },
   {
     id: "readiness-config",
     label: "Readiness configuration",

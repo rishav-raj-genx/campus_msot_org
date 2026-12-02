@@ -5,6 +5,14 @@
 export { closeDb, createDb, createPool, getDb, schema } from "./client";
 export type { Database, Executor, PoolOptions } from "./client";
 export type { OssPolicyRules, PrDisqualifyReason } from "./schema/github";
+export {
+  OPPORTUNITY_CATEGORIES,
+  OPPORTUNITY_SUBCATEGORIES,
+  OPPORTUNITY_MODES,
+  OPPORTUNITY_PERIODS,
+  OPPORTUNITY_GENDERS,
+  OPPORTUNITY_STATUSES,
+} from "./schema/opportunities";
 export { newId } from "./id";
 export { JOBS_SCHEMA, JOB_QUEUES, JOB_RETRY_POLICY } from "./job-config";
 export {

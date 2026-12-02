@@ -94,6 +94,7 @@ test.describe("Student management CRUD, lifecycle, detail & HQ transfer (Prompt 
       expect(tabNames).toEqual([
         "Profile & Roster",
         "Coding",
+        "Readiness",
         "Academic summary",
         "Activity",
         "Open Source",

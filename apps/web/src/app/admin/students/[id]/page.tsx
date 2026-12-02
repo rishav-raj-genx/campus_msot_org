@@ -5,12 +5,14 @@ import { getAcademicRecord } from "@campus-msot/core/academics";
 import { scopeFor, NotFoundError } from "@campus-msot/core/authz";
 import { getStudentCodingDetail } from "@campus-msot/core/dal";
 import { getOssDetail } from "@campus-msot/core/oss";
+import { getStaffStudentReadiness } from "@campus-msot/core/scoring";
 import { listVerification } from "@campus-msot/core/verification";
 
 import type { Metadata } from "next";
 
 import { AcademicRecord } from "@/components/academics/academic-record";
 import { OssDetailView } from "@/components/oss/views";
+import { StaffReadinessDetailPanel } from "@/components/readiness/staff-readiness-detail";
 import { StudentCodingPanel } from "@/components/students/student-coding-panel";
 import { StudentDetailViewShell } from "@/components/students/student-detail-view";
 import { buttonClasses } from "@/components/ui/button";
@@ -59,6 +61,7 @@ export default async function AdminStudentDetailPage({
   });
   const coding = await getStudentCodingDetail(await scopeFor(viewer, "leaderboards", "read"), id);
   const academic = await getAcademicRecord(await scopeFor(viewer, "academics", "read"), id);
+  const readiness = await getStaffStudentReadiness(await scopeFor(viewer, "readiness", "read"), id);
 
   let oss: Awaited<ReturnType<typeof getOssDetail>> | null = null;
   try {
@@ -78,6 +81,7 @@ export default async function AdminStudentDetailPage({
       handleConflicts={result.handleConflicts}
       isSelf={result.isSelf}
       codingPanel={<StudentCodingPanel cards={coding} />}
+      readinessPanel={<StaffReadinessDetailPanel detail={readiness} hq={false} />}
       academicPanel={academic ? <AcademicRecord record={academic} /> : null}
       openSourcePanel={
         oss ? <OssDetailView data={oss} zone="admin" /> : <p>No active GitHub enrolment.</p>

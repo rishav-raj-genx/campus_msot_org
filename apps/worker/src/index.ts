@@ -9,11 +9,13 @@ import {
 } from "@campus-msot/core/jobs";
 import { createLogger } from "@campus-msot/core/log";
 import { manualStatsMaintenanceJob } from "@campus-msot/core/manual-stats";
+import { opportunityLifecycleJob } from "@campus-msot/core/opportunities";
 import {
   fullPreviewJob,
   ranksJob,
   recomputeAllJob,
   recomputeStudentJob,
+  snapshotJob,
 } from "@campus-msot/core/scoring";
 import {
   canaryJob,
@@ -76,6 +78,8 @@ async function main(): Promise<void> {
       await registerJob(boss, recomputeStudentJob, { db, logger: log });
       await registerJob(boss, recomputeAllJob, { db, logger: log });
       await registerJob(boss, ranksJob, { db, logger: log });
+      await registerJob(boss, snapshotJob, { db, logger: log });
+      await registerJob(boss, opportunityLifecycleJob, { db, logger: log });
     },
   });
   log.info(
@@ -98,6 +102,8 @@ async function main(): Promise<void> {
         "readiness.recompute.student",
         "readiness.recompute.all",
         "readiness.ranks",
+        "readiness.snapshot",
+        "opportunity.lifecycle",
       ],
     },
     "worker started",

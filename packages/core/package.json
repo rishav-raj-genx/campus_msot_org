@@ -35,7 +35,8 @@
     "./assessments": "./src/assessments/index.ts",
     "./assessments/input": "./src/assessments/input.ts",
     "./scoring": "./src/scoring/index.ts",
-    "./scoring/config": "./src/scoring/config.ts"
+    "./scoring/config": "./src/scoring/config.ts",
+    "./opportunities": "./src/opportunities/index.ts"
   },
   "scripts": {
     "bootstrap:super-admin": "tsx --env-file-if-exists=../../.env scripts/bootstrap-super-admin.ts",

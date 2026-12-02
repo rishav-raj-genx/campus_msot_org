@@ -46,8 +46,11 @@ describe("nav config", () => {
     const liveIds = new Set(["sign-in", "practice", "about", "help", "privacy", "terms"]);
     // Phase 6 ships /app; Phase 7 ships HQ structure/admins/settings; Phase 8 ships student lists.
     const liveHrefs = new Set([
+      "/admin/readiness",
+      "/hq/readiness",
       "/admin/readiness/config",
       "/hq/readiness/config",
+      "/hq/readiness/snapshots",
       "/admin/assessments",
       "/hq/assessments",
       "/hq/academics",
@@ -57,6 +60,7 @@ describe("nav config", () => {
       "/hq/rankings/leetcode",
       "/hq/jobs",
       "/app/open-source",
+      "/app/opportunities",
       "/app/programming",
       "/admin/open-source",
       "/hq/open-source",
@@ -67,6 +71,8 @@ describe("nav config", () => {
       "/hq/admins",
       "/hq/students",
       "/hq/settings",
+      "/admin/opportunities",
+      "/hq/opportunities",
     ]);
     for (const item of all) {
       const live = liveIds.has(item.id) || liveHrefs.has(item.href);
@@ -107,6 +113,8 @@ describe("nav config", () => {
       "open-source",
       "students",
       "verification",
+      "readiness",
+      "opportunities",
     ]);
     expect(visibleNav(items, { includePlanned: true })).toHaveLength(items.length);
     expect(isActive(live("x", "/admin"), "/admin")).toBe(true);

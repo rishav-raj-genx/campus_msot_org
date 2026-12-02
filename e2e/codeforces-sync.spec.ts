@@ -241,6 +241,9 @@ test("live Codeforces link → worker stats → Updated; simulated 503 keeps val
       .delete(schema.fieldVisibilityOverride)
       .where(eq(schema.fieldVisibilityOverride.studentId, student.id));
     await db.delete(schema.enrolment).where(eq(schema.enrolment.studentId, student.id));
+    await db
+      .delete(schema.readinessScoreCurrent)
+      .where(eq(schema.readinessScoreCurrent.studentId, student.id));
     await db.delete(schema.studentProfile).where(eq(schema.studentProfile.studentId, student.id));
     await db.delete(schema.student).where(eq(schema.student.id, student.id));
     await removeUser(db, user.userId);

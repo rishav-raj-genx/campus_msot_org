@@ -23,7 +23,7 @@ describe("settings registry", () => {
     expect(SETTINGS["sync.stalenessThresholds"].default).toEqual({ apiHours: 72, manualDays: 45 });
     expect(SETTINGS["sync.cadenceHours"].default).toEqual({ github: 24, codeforces: 12 });
     expect(SETTINGS["opportunities.closingSoonDays"].default).toBe(7);
-    expect(SETTINGS["opportunities.autoArchiveAfterDeadlineDays"].default).toBe(14);
+    expect(SETTINGS["opportunities.autoArchiveDays"].default).toBe(14);
     expect(SETTINGS["exports.fileTtlHours"].default).toBe(24);
     expect(SETTINGS["rateLimits.auth"].default.loginPerEmail).toEqual({
       limit: 5,

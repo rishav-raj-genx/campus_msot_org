@@ -9,6 +9,8 @@ import {
   previewScoringConfigAction,
   requestFullScoringPreviewAction,
   saveScoringConfigDraftAction,
+  createSnapshotAction,
+  hideSnapshotAction,
 } from "@campus-msot/core/scoring";
 
 import { probeDeps, type Probe } from "./hq-probes";
@@ -39,6 +41,25 @@ async function prepare(ctx: Parameters<Probe>[0]) {
 }
 
 export const SCORING_ACTION_PROBES: Readonly<Record<string, Probe>> = {
+  "snapshot.create": async (ctx) => {
+    await prepare(ctx);
+    return createSnapshotAction({ label: "2030-Q4", note: null }, probeDeps(ctx));
+  },
+  "snapshot.hide": async (ctx) => {
+    const { active } = await prepare(ctx);
+    const [snapshot] = await ctx.tx
+      .insert(schema.readinessSnapshot)
+      .values({
+        label: `2031-Q1`,
+        status: "complete",
+        takenAt: new Date(),
+        takenBy: ctx.fixtures.fixtures.sa.userId!,
+        configVersionId: active.id,
+      })
+      .returning();
+    if (!snapshot) throw new Error("Missing snapshot probe row");
+    return hideSnapshotAction({ id: snapshot.id }, probeDeps(ctx));
+  },
   "scoring.config_preview_all": async (ctx) =>
     requestFullScoringPreviewAction({ id: (await prepare(ctx)).draft.id }, probeDeps(ctx)),
   "scoring.config_preview_status": async (ctx) => {

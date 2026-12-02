@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                                        |
-| ------------------ | ---------------------------------------------------------------------- |
-| **Overall status** | **Phases 1–16 PASS; Phase 17 is ready to start.**                      |
-| **Last updated**   | 2026-12-01 (Phase 16 final audit)                                      |
-| **How to proceed** | Start Phase 17 in a new chat with Prompt 17.1. See `PHASE_HANDOFF.md`. |
+|                    |                                                              |
+| ------------------ | ------------------------------------------------------------ |
+| **Overall status** | **Phases 1–17 PASS; Phase 18 in progress.**                  |
+| **Last updated**   | 2026-12-02 (Prompt 18.4)                                     |
+| **How to proceed** | Continue Phase 18 with Prompt 18.5 using `PHASE_HANDOFF.md`. |
 
 ## Phase list
 
@@ -26,8 +26,8 @@
 | 14  | Manual platform stats and programming leaderboards         | **PASS**    | M    |
 | 15  | Academic records and assessment scores                     | PASS        | L    |
 | 16  | Readiness engine, configuration and ranks                  | **PASS**    | L    |
-| 17  | Student dashboard and quarterly snapshots                  | NOT STARTED | M    |
-| 18  | Opportunities (manual)                                     | NOT STARTED | M    |
+| 17  | Student dashboard and quarterly snapshots                  | **PASS**    | M    |
+| 18  | Opportunities (manual)                                     | IN PROGRESS | M    |
 | 19  | Events, clubs, public events page and landing cards        | NOT STARTED | S–M  |
 | 20  | Student directory and profile view                         | NOT STARTED | M    |
 | 21  | Campus Admin overview, follow-up, team and activity        | NOT STARTED | M    |
@@ -43,6 +43,40 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 18: Opportunities (manual) (IN PROGRESS, 2026-12-02)
+
+**Prompt 18.4 implementation:** Migration 0033 adds persisted lifecycle status (`upcoming`, `open`, `closing_soon`, `closed`) and a no-deadline review flag. The hourly `opportunity.lifecycle` singleton computes state at the exact opening, closing-soon and deadline boundaries, archives published listings 14 days after the deadline, and writes a system audit for each archive. Listings without a deadline are flagged for admin/HQ review at 60 days. Settings `opportunities.closingSoonDays` (7) and `opportunities.autoArchiveDays` (14) control the thresholds; migration 0033 preserves any value previously stored under the old archive setting key. The student closing-soon filter uses the same setting. Campus admin and HQ lists and details show lifecycle/review state. The `opportunities` ListDefinition provides scoped CSV exports; campus admins receive their own listings and published HQ listings targeted to their campus, while HQ can export across campuses.
+
+IST boundary, custom-threshold, idempotence, system-audit, scoped export count/CSV, and student-filter tests pass. The admin desktop and 390 px browser journeys passed in isolation, including the review badge and CSV download. Guarded DB-CHECKS passed the local reset, migration, DEMO seed and **108 files / 1,172 tests**. CHECKS passed format, lint, typecheck, **108 files / 1,172 tests**, and web/worker builds. Full E2E passed **138 with two established skips** in **9.4 minutes**. AUTHZ passed **15/15**. Migration recovery: 0033 is additive; retain lifecycle, review, settings and audit data on application rollback and use a reviewed forward migration for corrections. No dependency, commit, push, deployment, non-local database operation or ingestion code was added. Phase 18 remains IN PROGRESS until the final audit.
+
+**Prompt 18.3 complete; AC-OPP-01, AC-OPP-05 and AC-OPP-06 pass.** `/app/opportunities` and the five category routes provide published, campus-targeted listings ordered by deadline, 12-row pagination, all plan §11.6 filters, full-text plus trigram keyword search, and a responsive filter sheet. Cards show deadline countdown, compensation, mode/location, eligibility and skills. The item route shows attribution, dates, metadata, safe external Apply link and bookmark toggle; `/app/opportunities/saved` lists saved visible items. "Matches my profile" reads only the roster campus, current-session year, and program-derived degree and branch; missing roster values match only unrestricted eligibility. The query does not use gender or age for matching. Age is a transient search input and is not persisted to a student profile or sent to analytics. Anonymous access redirects to login, and an item targeted only to another campus returns 404.
+
+Integration fixtures test each filter, FTS and trigram search, pagination, visibility, anonymous denial, roster-only matching and bookmark persistence. Desktop and 390 px E2E cover the visible and hidden listings, safe Apply link, bookmark/saved flow, search, accessibility and horizontal overflow. Guarded DB-CHECKS reset/migrated/DEMO-seeded the disposable local database; after a navigation expectation update and a guarded `_test` reset/migration for an intermittent unrelated integration failure, the full suite passed **107 files / 1,169 tests**. Final combined CHECKS passed formatting, lint, typecheck, **107 files / 1,169 tests**, and web/worker builds. Full E2E passed **138 with two established skips** in **9.3 minutes**. AUTHZ passed **15/15**. No schema, seed, dependency, commit, push, deployment or non-local database operation was added in 18.3. Prompt 18.4 owns lifecycle and export; Phase 18 remains IN PROGRESS.
+
+**Prompts 18.1 and 18.2 completed before 18.3.** Phase 17 PASS was reverified at kickoff. Prompt 18.2 adds the `opportunity`, `opportunity_target_campus`, and `opportunity_bookmark` tables through migrations 0031–0032. The schema includes source-ready nullable fields, manual-only origin, generated full-text vector, skills GIN and title/organiser trigram indexes, ownership/target constraints, and a campus-led target index. Server Zod and database checks cover HTTPS application links, date and compensation ordering, currency, ages, internship/job mode and paid status, gender eligibility and note, and required deadline timezone. No ingestion tables, adapters or jobs were added.
+
+Campus admins can create, view, edit, publish, archive and delete only their campus-owned opportunities; the server fixes ownership and targeting to their grant and rejects body target tampering. HQ can manage all listings and select one campus, several campuses or all campuses. Both consoles show creator/updater attribution; all mutations use the authorization action layer and `opportunity.*` audits. AC-OPP-02 and AC-OPP-03 pass in integration and desktop/390 px browser tests. Route manifest, navigation and executable AUTHZ probes are registered.
+
+Validation: guarded local DB-CHECKS reset/migrated/DEMO-seeded the disposable development database and the full test suite passed **106 files / 1,167 tests** after test expectation repairs. CHECKS passed formatting, lint, strict typecheck, **106 files / 1,167 tests**, and web/worker builds. The final full E2E rerun passed **136 tests with two established skips** in **9.7 minutes**. AUTHZ passed **15/15**. An earlier full E2E run had 134 pass, two skips and two Codeforces live-fetch failures; both affected traces passed in isolation and in the final full rerun. No dependency, commit, push, deployment or non-local DB operation was added.
+
+Migration recovery: 0031–0032 are additive. On application rollback, leave opportunity rows, target/bookmark rows and audit history in place; use a reviewed forward migration for corrections. The `origin = 'manual'` CHECK must be widened only in the separately approved ingestion phase. The owner still needs to supply production program, degree and branch eligibility lists; development uses DEMO data, so this does not block Prompt 18.3. P18-AC-3 and P18-AC-4 remain for later prompts; Phase 18 is not PASS.
+
+### Phase 17: Student dashboard and quarterly snapshots (PASS, 2026-12-02)
+
+**Prompts 17.1–17.5 PASS; P17-AC-1…5 met.** The member overview and `/app/me/readiness` read persisted Phase 16 scores through an own-student, cohort-scoped projector. Student responses contain batch rank/size and cohort averages, never campus or MSOT ranks. ScoreRing and AreaBar include text equivalents; the seven explanations show component marks and missing reasons. The overview includes existing-route next steps, work counts with a no-work empty state, nine assessment types, profile status and recent notifications. The detail route shows the full breakdown and an own-student snapshot timeline, with an honest empty state before the first snapshot. The existing `/app` Edit Profile link remains available for activation/onboarding flows.
+
+Validation: CHECKS passed formatting, lint, typecheck, full Vitest suite, and web/worker builds; AUTHZ passed 15/15; E2E passed 130 with two established skips across desktop, mobile-390 and production. Focused component tests cover all seven missing-area states, score text equivalents and next-step destinations; authorization integration tests cover own-student projection, forbidden rank keys and another-student denial; new E2E resolves deep links on both viewports. No schema, seed or migration changed in 17.2, so DB-CHECKS are not applicable to this prompt. No new dependencies, commit, push, deployment or non-local database operation. The pre-existing uncommitted `e2e/codeforces-sync.spec.ts` cleanup fix from the 17.1 gate remains in the worktree.
+
+**Prompt 17.3:** Migrations 0028–0030 add quarter labels, snapshot rows, status, immutable runtime writes, and a campus-led index. HQ can create a job after fresh authentication, browse and filter frozen rows, compare category movements and campus/batch score deltas, export a filtered `snapshot` CSV, and hide a completed snapshot with audit history. The job recomputes all active students with the captured active config, recomputes ranks, then freezes scores and cohort membership in one repeatable-read transaction. Student overview and detail now show own snapshot delta and history; the HQ home shows the quarter-end reminder in IST. Integration tests cover label/uniqueness, the config version, own-only deltas, immutability, and a concurrent score write during freeze. A browser journey creates two quarters, compares and exports them, and checks the student timeline at desktop and 390 px. DB-CHECKS passed the guarded local reset/migrate/DEMO seed and 103 files / 1,135 tests with a clean `_test` fixture database. CHECKS, full E2E and final AUTHZ results are recorded in this prompt's report.
+
+**Prompt 17.4:** `/admin/readiness` shows a campus-scoped score distribution, batch category split, and follow-up list with category and batch filters plus missing-input reasons. `/hq/readiness` spans campuses and adds a campus filter. Admin and HQ student detail now include a Readiness tab with score, seven-area breakdown, cohort and campus ranks; HQ also receives MSOT rank. The `readiness` ListDefinition exports the same unpaginated filtered rows, with MSOT rank restricted to HQ. Integration tests verify a campus admin sees only four local fixture students, HQ sees five across campuses, cross-campus filtering yields no admin rows, out-of-campus detail is denied, and CSV row counts and columns match scope. Targeted desktop and 390 px E2E verify rendered scope, detail ranks, export, accessibility and no overflow. CHECKS passed format, lint, typecheck, **104 files / 1,137 tests**, and web/worker builds; E2E passed **134 with two established skips**; AUTHZ passed **15/15**. No schema or seed changed in 17.4, so DB-CHECKS were not required. No new dependencies, commit, push, deployment or non-local database operation.
+
+**Final audit:** Category movement matrices now include campus and batch groups alongside the global matrix. A desktop and 390 px browser trace submitted a DEMO student's project from a dashboard next step, verified it as a campus reviewer, observed a higher score, froze 2026-Q3 and 2026-Q4 through HQ, and checked student delta, timeline, comparison and CSV. A student reading another student's readiness, a campus admin creating a snapshot, and runtime snapshot edits are denied. Guarded local DB-CHECKS passed migration, DEMO seed and **104 files / 1,137 tests**. CHECKS passed format, lint, strict typecheck, **104 files / 1,137 tests**, and web/worker builds. AUTHZ passed **15/15**. Full E2E passed **134 with two established skips** in **8.6 minutes**. No report/PDF implementation, dependency, commit, push, deployment or non-local database operation was added.
+
+**OQ-14:** Snapshots remain manually created by HQ with quarter-end reminders. HQ must name the snapshot schedule owner and operations/backup owner before Phase 25 release readiness; this does not block Phase 18.
+
+Validation note: An intermediate CHECKS rerun failed seven unrelated integration tests after a long timeout; inspection found a leftover fixture in the disposable `_test` database. The guarded local `_test` reset and migration followed by the complete CHECKS rerun passed 1,137/1,137 tests and both builds. No application code was changed for those failures.
 
 ### Phase 16: Readiness engine, configuration and ranks (PASS, 2026-12-01)
 

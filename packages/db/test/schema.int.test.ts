@@ -40,6 +40,38 @@ const NOT_NULL = "23502";
 const BAD_ENUM = "22P02";
 const DENIED = "42501";
 
+describe("P18 opportunity search schema", () => {
+  it("has generated FTS and GIN/trigram indexes without ingestion tables", async () => {
+    const result = await testDb().execute<{ indexname: string; indexdef: string }>(sql`
+      SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'opportunity'
+    `);
+    const names = new Set(result.rows.map((row) => row.indexname));
+    for (const name of [
+      "opportunity_status_deadline_idx",
+      "opportunity_skills_gin_idx",
+      "opportunity_title_trgm_idx",
+      "opportunity_organiser_trgm_idx",
+      "opportunity_search_vector_idx",
+      "opportunity_source_external_key",
+    ])
+      expect(names.has(name)).toBe(true);
+    const [column] = (
+      await testDb().execute<{ attgenerated: string }>(sql`
+      SELECT attgenerated FROM pg_attribute
+      WHERE attrelid = 'opportunity'::regclass AND attname = 'search_vector'
+    `)
+    ).rows;
+    expect(column?.attgenerated).toBe("s");
+    const [deferred] = (
+      await testDb().execute<{ source: string | null; candidate: string | null }>(sql`
+      SELECT to_regclass('opportunity_source')::text AS source,
+             to_regclass('opportunity_candidate')::text AS candidate
+    `)
+    ).rows;
+    expect(deferred).toEqual({ source: null, candidate: null });
+  });
+});
+
 /** Campus with two batches, a section in each, and a student enrolled in batch A. */
 async function campusWithStudent(db: Executor) {
   const c = await makeCampus(db);
@@ -675,7 +707,7 @@ describe("plan.md §9.1 conventions", () => {
     const { rows } = await testOwnerPool().query<{ t: string }>(
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
-    // Tables delivered through Phase 16.4.
+    // Tables delivered through Phase 18.2; automated ingestion remains deferred.
     expect(rows.map((r) => r.t)).toEqual([
       "academic_profile",
       "academic_session",
@@ -710,6 +742,9 @@ describe("plan.md §9.1 conventions", () => {
       "internal_assessment",
       "manual_stat_submission",
       "notification",
+      "opportunity",
+      "opportunity_bookmark",
+      "opportunity_target_campus",
       "oss_evidence",
       "oss_metrics_current",
       "oss_policy_version",
@@ -720,6 +755,8 @@ describe("plan.md §9.1 conventions", () => {
       "provider_request_clock",
       "rate_limit_bucket",
       "readiness_score_current",
+      "readiness_snapshot",
+      "readiness_snapshot_row",
       "role_assignment",
       "scoring_config_version",
       "section",

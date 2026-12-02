@@ -1,0 +1,152 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { NotFoundError, scopeFor } from "@campus-msot/core/authz";
+import {
+  getAdminOpportunity,
+  listAdminOpportunities,
+  listOpportunityCampuses,
+  type OpportunityFields,
+} from "@campus-msot/core/opportunities";
+
+import { OpportunityEditor, type OpportunityEditorInitial } from "./opportunity-editor";
+
+import { PermissionDenied } from "@/components/ui/feedback";
+import { checkAdminZoneAccess, checkHqZoneAccess } from "@/lib/zone-guards";
+
+export interface OpportunityPageProps {
+  readonly zone: "admin" | "hq";
+  readonly id?: string;
+  readonly newItem?: boolean;
+}
+
+export async function OpportunityPage({ zone, id, newItem = false }: OpportunityPageProps) {
+  const access = zone === "hq" ? await checkHqZoneAccess() : await checkAdminZoneAccess();
+  if (!access.allowed) return <PermissionDenied whoCanSee={access.whoCanSee} />;
+  const scope = await scopeFor(access.data.viewer, "opportunities", newItem ? "write" : "read");
+  const campuses = await listOpportunityCampuses(scope);
+  const base = `/${zone}/opportunities`;
+  if (!id && !newItem) {
+    const rows = await listAdminOpportunities(scope);
+    return (
+      <main className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold">Opportunities</h1>
+          <div className="flex flex-wrap gap-2">
+            <a className="rounded-md border px-4 py-2" href="/api/v1/exports/opportunities.csv">
+              Export CSV
+            </a>
+            <Link className="rounded-md border px-4 py-2" href={`${base}/new`}>
+              New listing
+            </Link>
+          </div>
+        </div>
+        {rows.length === 0 ? (
+          <p>No listings yet.</p>
+        ) : (
+          <ul className="space-y-3">
+            {rows.map(({ opportunity: item, creator, updater }) => (
+              <li key={item.id} className="rounded-md border p-4">
+                <Link className="font-semibold underline" href={`${base}/${item.id}`}>
+                  {item.title}
+                </Link>
+                <p className="text-sm">
+                  {item.organiser} · {item.category} · {item.publishStatus} · {item.lifecycleStatus}{" "}
+                  ·{" "}
+                  {item.targetsAll
+                    ? "All campuses"
+                    : item.ownerScope === "campus"
+                      ? "Own campus"
+                      : "Selected campuses"}
+                </p>
+                {item.needsReview && (
+                  <p className="mt-1 text-sm font-semibold" role="status">
+                    Review needed · no deadline after 60 days
+                  </p>
+                )}
+                <p className="text-sm">
+                  Created by {creator} · Updated by {updater}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+    );
+  }
+  const item = id
+    ? await getAdminOpportunity(scope, id).catch((error: unknown) => {
+        if (error instanceof NotFoundError) notFound();
+        throw error;
+      })
+    : null;
+  const fields: OpportunityFields | undefined = item
+    ? {
+        category: item.category,
+        subcategory: item.subcategory,
+        title: item.title,
+        organiser: item.organiser,
+        descriptionMd: item.descriptionMd,
+        applyUrl: item.applyUrl,
+        sourceUrl: item.sourceUrl,
+        mode: item.mode,
+        locations: item.locations,
+        isPaid: item.isPaid,
+        compMin: item.compMin === null ? null : Number(item.compMin),
+        compMax: item.compMax === null ? null : Number(item.compMax),
+        currency: item.currency,
+        compPeriod: item.compPeriod,
+        opensAt: item.opensAt,
+        deadlineAt: item.deadlineAt,
+        deadlineTz: item.deadlineTz,
+        startsOn: item.startsOn,
+        endsOn: item.endsOn,
+        eligYears: item.eligYears,
+        eligDegrees: item.eligDegrees,
+        eligBranches: item.eligBranches,
+        eligMinAge: item.eligMinAge,
+        eligMaxAge: item.eligMaxAge,
+        eligGender: item.eligGender,
+        eligGenderNote: item.eligGenderNote,
+        eligRegions: item.eligRegions,
+        experienceLevel: item.experienceLevel,
+        skills: item.skills,
+        requiredDocuments: item.requiredDocuments,
+        eligibilityNotes: item.eligibilityNotes,
+        contact: item.contact,
+        bannerUrl: item.bannerUrl,
+      }
+    : undefined;
+  const initial: OpportunityEditorInitial | undefined =
+    item && fields
+      ? {
+          id: item.id,
+          fields,
+          targetCampusIds: item.targetCampusIds,
+          targetsAll: item.targetsAll,
+          publishStatus: item.publishStatus,
+          creatorName: item.creatorName,
+          updaterName: item.updaterName,
+          ownerCampusId: item.ownerCampusId,
+          ownerScope: item.ownerScope,
+        }
+      : undefined;
+  return (
+    <main className="space-y-4">
+      <Link className="underline" href={base}>
+        ← All opportunities
+      </Link>
+      {item?.needsReview && (
+        <p className="rounded-md border px-3 py-2 text-sm font-semibold" role="status">
+          Review needed · no deadline after 60 days
+        </p>
+      )}
+      <OpportunityEditor
+        zone={zone}
+        {...(zone === "admin" ? { campusName: "Assigned campus", campusId: campuses[0]?.id } : {})}
+        campuses={campuses}
+        {...(initial ? { initial } : {})}
+      />
+    </main>
+  );
+}

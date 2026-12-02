@@ -27,4 +27,6 @@ export const JOB_QUEUES = [
   "readiness.recompute.student",
   "readiness.ranks",
   "readiness.preview.all",
+  "readiness.snapshot",
+  "opportunity.lifecycle",
 ] as const;

@@ -197,6 +197,69 @@ export const ACADEMIC_FORBIDDEN_KEYS: Readonly<Record<Audience, readonly string[
 };
 
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
+  ...[
+    "route.app.opportunities",
+    "route.app.opportunities_category",
+    "route.app.opportunities_item",
+    "route.app.opportunities_saved",
+  ].map((key): AuthzMatrixRow => ({
+    key,
+    kind: "route",
+    module: "opportunities",
+    outcomes: { ...OWN_HANDLE_OUTCOMES, anon: "redirect_login" },
+  })),
+  {
+    key: "opportunity.bookmark",
+    kind: "action",
+    module: "opportunities",
+    outcomes: OWN_HANDLE_OUTCOMES,
+  },
+  ...[
+    "route.admin.opportunities",
+    "route.admin.opportunities_new",
+    "route.admin.opportunities_detail",
+  ].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "opportunities" as const,
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  })),
+  ...["route.hq.opportunities", "route.hq.opportunities_new", "route.hq.opportunities_detail"].map(
+    (key) => ({
+      key,
+      kind: "route" as const,
+      module: "opportunities" as const,
+      outcomes: HQ_ROUTE_OUTCOMES,
+    }),
+  ),
+  ...["opportunity.create", "opportunity.update", "opportunity.status", "opportunity.delete"].map(
+    (key) => ({
+      key,
+      kind: "action" as const,
+      module: "opportunities" as const,
+      outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+    }),
+  ),
+  {
+    key: "route.hq.readiness",
+    kind: "route",
+    module: "readiness",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.admin.readiness",
+    kind: "route",
+    module: "readiness",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.hq.readiness_snapshots",
+    kind: "route",
+    module: "readiness",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  { key: "snapshot.create", kind: "action", module: "readiness", outcomes: HQ_ACTION_OUTCOMES },
+  { key: "snapshot.hide", kind: "action", module: "readiness", outcomes: HQ_ACTION_OUTCOMES },
   {
     key: "route.hq.readiness_config",
     kind: "route",
@@ -533,6 +596,7 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
   },
   { key: "profile.save", kind: "action", module: "profile", outcomes: OWN_HANDLE_OUTCOMES },
   ...[
+    "route.app.readiness",
     "route.app.work",
     "route.app.work.new",
     "route.app.work.detail",
@@ -540,7 +604,7 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
   ].map((key): AuthzMatrixRow => ({
     key,
     kind: "route",
-    module: "work_items",
+    module: key === "route.app.readiness" ? "readiness" : "work_items",
     outcomes: {
       anon: "redirect_login",
       stuG1: "allow",
@@ -974,6 +1038,7 @@ export const INCOMPLETE_STUDENT_EXPECTATIONS: {
     "route.zone.app": "redirect_onboarding",
     "route.app.onboarding": "allow",
     "route.app.profile": "redirect_onboarding",
+    "route.app.readiness": "redirect_onboarding",
     "route.app.settings": "allow",
     "route.app.programming": "redirect_onboarding",
     "route.app.programming_platform": "redirect_onboarding",

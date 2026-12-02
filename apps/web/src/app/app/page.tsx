@@ -2,78 +2,81 @@ import Link from "next/link";
 
 import { scoresUpdating } from "@campus-msot/core/scoring";
 
+import { StudentDashboard } from "@/components/readiness/student-dashboard";
 import { StatusChip } from "@/components/ui/status-chip";
-import { loadMemberHome } from "@/lib/member-home";
+import { loadStudentDashboard } from "@/lib/student-readiness";
 import { checkMemberZoneAccess } from "@/lib/zone-guards";
 
-export const metadata = {
-  title: "Member Portal",
-};
-
-/** Modules that exist today. Later phases add entries here as they ship (no dead links). */
-const AVAILABLE_MODULES = [
-  {
-    href: "/app/me/profile",
-    title: "Edit Profile",
-    description: "Update your links, skills and sharing choices, and preview your profile.",
-  },
-  {
-    href: "/app/me/settings",
-    title: "Settings",
-    description: "See where you are signed in, sign out other devices, and change your password.",
-  },
-] as const;
+export const metadata = { title: "Member Portal", robots: { index: false, follow: false } };
 
 export default async function MemberHomePage() {
   const access = await checkMemberZoneAccess("/app");
   if (!access.allowed) return null;
-
   const { viewer } = access.data;
-  // The page guard already sent an incomplete profile to /app/onboarding; the gated scope inside
-  // loadMemberHome enforces the same rule on the server again.
-  const context = await loadMemberHome(viewer);
-  const updating = await scoresUpdating();
-
+  const [dashboard, updating] = await Promise.all([loadStudentDashboard(viewer), scoresUpdating()]);
+  const counts = {
+    verified: dashboard.work.filter((item) => item.status === "verified").length,
+    review: dashboard.work.filter((item) => item.status === "pending").length,
+    fixing: dashboard.work.filter(
+      (item) => item.status === "rejected" || item.status === "correction_pending",
+    ).length,
+  };
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-text-muted">Member Portal</p>
-          <h1 className="text-2xl font-semibold">Welcome, {viewer.name}</h1>
-          <p className="text-sm text-text-muted" data-testid="member-context">
-            {context.campusLabel}
-            {context.batchLabel ? ` · ${context.batchLabel}` : " · No active batch"}
-          </p>
-        </div>
-        <StatusChip tone="success">Profile complete</StatusChip>
-      </div>
-
-      <section aria-labelledby="modules-heading" className="flex flex-col gap-3">
-        {updating ? (
-          <p role="status" className="rounded border border-border-strong p-3">
-            Scores updating…
-          </p>
-        ) : null}
-        <h2 id="modules-heading" className="text-xl font-semibold">
-          Available now
-        </h2>
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {AVAILABLE_MODULES.map((module) => (
-            <li key={module.href}>
-              <Link
-                href={module.href}
-                className="flex h-full flex-col gap-1 rounded-card border border-border-subtle bg-card-bg p-4 hover:border-border-strong"
-              >
-                <span className="font-semibold">{module.title}</span>
-                <span className="text-sm text-text-muted">{module.description}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <p className="text-sm text-text-muted">
-          Programming leaderboards, open-source tracking, opportunities and readiness are being
-          built and will appear here when they are ready.
+    <div className="flex min-w-0 flex-col gap-8">
+      <header>
+        <p className="text-sm text-text-muted">Member Portal</p>
+        <h1 className="text-2xl font-semibold">Welcome, {viewer.name}</h1>
+        <p className="text-sm text-text-muted" data-testid="member-context">
+          {dashboard.context.campusLabel} · {dashboard.context.batchLabel ?? "No active batch"}
         </p>
+        <StatusChip tone="success">Profile complete</StatusChip>
+        <p className="mt-2">
+          <Link href="/app/me/profile" className="text-accent-text underline">
+            Edit Profile
+          </Link>
+        </p>
+      </header>
+      {updating ? (
+        <p role="status" className="rounded border border-border-strong p-3">
+          Scores updating…
+        </p>
+      ) : null}
+      <StudentDashboard readiness={dashboard.readiness} snapshots={dashboard.snapshots} />
+      <section aria-labelledby="work-heading" className="space-y-3">
+        <h2 id="work-heading" className="text-xl font-semibold">
+          My work
+        </h2>
+        <p>
+          {counts.verified} verified · {counts.review} in review · {counts.fixing} needs fixing
+        </p>
+        {dashboard.work.length === 0 ? (
+          <p className="text-sm text-text-muted">No work submitted yet.</p>
+        ) : null}
+        <Link href="/app/me/work" className="text-accent-text underline">
+          View your work
+        </Link>
+      </section>
+      <section aria-labelledby="activity-heading" className="space-y-3">
+        <h2 id="activity-heading" className="text-xl font-semibold">
+          Recent activity
+        </h2>
+        {dashboard.notifications.length ? (
+          <ul className="space-y-2">
+            {dashboard.notifications.map((item) => (
+              <li key={item.id} className="rounded-card border border-border-subtle bg-card-bg p-3">
+                <Link href={item.payload.href} className="text-accent-text underline">
+                  {item.payload.title}
+                </Link>
+                <p className="text-sm text-text-muted">{item.payload.message}</p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-text-muted">No recent decisions or notifications.</p>
+        )}
+        <Link href="/app/notifications" className="text-accent-text underline">
+          All notifications
+        </Link>
       </section>
     </div>
   );
