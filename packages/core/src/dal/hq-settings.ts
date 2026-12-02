@@ -5,7 +5,19 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { getDb, schema, type Executor } from "@campus-msot/db";
 
-import { NotFoundError, type Scope } from "../authz";
+import {
+  allRegisteredFields,
+  AUDIENCE_RANK,
+  effectiveThreshold,
+  NON_ANONYMOUS_AUDIENCES,
+  NotFoundError,
+  validatePrivacyFieldAudiences,
+  ValidationError,
+  type EntityKey,
+  type FieldAudienceCeiling,
+  type NonAnonymousAudience,
+  type Scope,
+} from "../authz";
 import {
   getSetting,
   getSettingDetails,
@@ -202,13 +214,14 @@ export async function setEmailDomainActive(
   return { before, after: { ...before, active: input.active } };
 }
 
-/** The settings shown on /hq/settings (Prompt 7.4). */
+/** The settings shown on /hq/settings (Prompt 7.4) and /hq/settings/privacy (Prompt 20.2). */
 export const HQ_EDITABLE_SETTING_KEYS = [
   "directory.crossCampus",
   "leaderboard.studentScope",
   "sync.stalenessThresholds",
   "rateLimits.auth",
   "security.requireMfaForCampusAdmins",
+  "privacy.fieldAudience",
 ] as const satisfies readonly SettingKey[];
 
 export type HqEditableSettingKey = (typeof HQ_EDITABLE_SETTING_KEYS)[number];
@@ -217,12 +230,13 @@ export type HqSettingsView = { readonly [K in HqEditableSettingKey]: SettingDeta
 
 export async function getHqSettingsView(scope: Scope, db?: Executor): Promise<HqSettingsView> {
   assertHqScope(scope);
-  const [crossCampus, studentScope, staleness, rateLimits, mfa] = await Promise.all([
+  const [crossCampus, studentScope, staleness, rateLimits, mfa, fieldAudience] = await Promise.all([
     getSettingDetails(db, "directory.crossCampus"),
     getSettingDetails(db, "leaderboard.studentScope"),
     getSettingDetails(db, "sync.stalenessThresholds"),
     getSettingDetails(db, "rateLimits.auth"),
     getSettingDetails(db, "security.requireMfaForCampusAdmins"),
+    getSettingDetails(db, "privacy.fieldAudience"),
   ]);
   return {
     "directory.crossCampus": crossCampus,
@@ -230,6 +244,7 @@ export async function getHqSettingsView(scope: Scope, db?: Executor): Promise<Hq
     "sync.stalenessThresholds": staleness,
     "rateLimits.auth": rateLimits,
     "security.requireMfaForCampusAdmins": mfa,
+    "privacy.fieldAudience": fieldAudience,
   };
 }
 
@@ -266,4 +281,77 @@ export async function updateHqSettings(
     throw new RuleViolationError("Nothing changed.", undefined, "settings_unchanged");
   }
   return { keys, before, after };
+}
+
+export interface PrivacyFieldRow {
+  readonly fieldKey: string;
+  readonly entity: EntityKey;
+  readonly key: string;
+  readonly currentAudience: FieldAudienceCeiling;
+  readonly defaultAudience: FieldAudienceCeiling;
+  readonly maxAudience: FieldAudienceCeiling;
+  readonly sensitive: boolean;
+  readonly selfVisible: boolean;
+  readonly studentOptInAudience: FieldAudienceCeiling | null;
+  readonly editable: boolean;
+  readonly allowedOptions: readonly NonAnonymousAudience[];
+}
+
+export interface HqPrivacySettingsView {
+  readonly fields: readonly PrivacyFieldRow[];
+  readonly updatedAt: Date | null;
+  readonly updatedByName: string | null;
+  readonly isDefault: boolean;
+}
+
+export async function getHqPrivacySettingsView(
+  scope: Scope,
+  db?: Executor,
+): Promise<HqPrivacySettingsView> {
+  assertHqScope(scope);
+  const details = await getSettingDetails(db, "privacy.fieldAudience");
+  const hqAudiences = details.value;
+  const fields: PrivacyFieldRow[] = allRegisteredFields().map((def) => {
+    const fieldKey = `${def.entity}.${def.key}`;
+    const currentAudience = effectiveThreshold(def, { hqAudiences });
+    const editable = def.maxAudience !== "anonymous";
+    const allowedOptions = editable
+      ? NON_ANONYMOUS_AUDIENCES.filter(
+          (aud) => AUDIENCE_RANK[aud] >= AUDIENCE_RANK[def.maxAudience],
+        )
+      : [];
+    return {
+      fieldKey,
+      entity: def.entity,
+      key: def.key,
+      currentAudience,
+      defaultAudience: def.defaultAudience,
+      maxAudience: def.maxAudience,
+      sensitive: def.sensitive,
+      selfVisible: def.selfVisible,
+      studentOptInAudience: def.studentOptInAudience ?? null,
+      editable,
+      allowedOptions,
+    };
+  });
+  return {
+    fields,
+    updatedAt: details.updatedAt,
+    updatedByName: details.updatedByName,
+    isDefault: details.isDefault,
+  };
+}
+
+export async function updatePrivacyFieldAudiences(
+  db: Executor,
+  input: { actorUserId: string; audiences: Readonly<Record<string, unknown>> },
+): Promise<SettingsChange> {
+  const checked = validatePrivacyFieldAudiences(input.audiences);
+  if (!checked.ok) {
+    throw new ValidationError("Invalid field-visibility settings.", checked.issues);
+  }
+  return updateHqSettings(db, {
+    actorUserId: input.actorUserId,
+    patch: { "privacy.fieldAudience": checked.value },
+  });
 }

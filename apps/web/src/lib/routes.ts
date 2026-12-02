@@ -3,6 +3,7 @@ import { sanitizeNextPath } from "@campus-msot/core/url";
 export const PUBLIC_ROUTES = [
   "/",
   "/practice",
+  "/events",
   "/campuses",
   "/about",
   "/help",

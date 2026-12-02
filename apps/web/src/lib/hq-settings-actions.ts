@@ -3,19 +3,30 @@
 // HQ global settings (Prompt 7.4; plan.md §11.12 "Global controls", §20, §10.1 item 3). Super Admin
 // only (can("settings:configure")), fresh re-authentication for every change (domain, privacy and
 // security settings), Zod-validated, and audited as `settings.update` with before and after.
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { FreshAuthRequiredError, isFreshAuth } from "@campus-msot/core/auth";
 import {
+  ForbiddenError,
+  NotFoundError,
+  validatePrivacyFieldAudiences,
+  ValidationError,
+  type ActionHandlerArgs,
+  type PolicyEvalContext,
+  type Viewer,
+} from "@campus-msot/core/authz";
+import {
   addEmailDomain,
   parseEmailDomainInput,
+  RuleViolationError,
   setEmailDomainActive,
   updateHqSettings,
+  updatePrivacyFieldAudiences,
   type SettingsPatch,
 } from "@campus-msot/core/dal";
 
 import type { FormState } from "@/lib/form-state";
-import type { ActionHandlerArgs, PolicyEvalContext, Viewer } from "@campus-msot/core/authz";
 
 import { webAction } from "@/lib/action";
 import { checkbox, intField, optionalUuid } from "@/lib/form-schemas";
@@ -273,4 +284,95 @@ export async function updateSecuritySettingsFormAction(
     (data) => updateSecuritySettingsAction(data),
     formOptions("security"),
   );
+}
+
+// ── Per-field privacy (Phase 20.2) ──────────────────────────────────────────────────────────────
+
+const PRIVACY_PATH = "/hq/settings/privacy";
+const FIELD_PREFIX = "field:";
+
+const privacySchema = z
+  .object({
+    audiences: z.record(z.string(), z.string()),
+  })
+  .superRefine((value, ctx) => {
+    const checked = validatePrivacyFieldAudiences(value.audiences);
+    if (!checked.ok) {
+      for (const issue of checked.issues) {
+        ctx.addIssue({ code: "custom", path: ["audiences", issue.path], message: issue.message });
+      }
+    }
+  });
+
+export const updatePrivacySettingsAction = webAction(
+  {
+    key: "settings.update_privacy",
+    module: "settings",
+    policy: settingsPolicy,
+    audit: {
+      action: "settings.update",
+      entityType: "system_setting",
+      entityId: ({ result }) => result.keys.join(","),
+      campusId: () => null,
+      before: ({ result }) => result.before,
+      after: ({ result }) => result.after,
+    },
+  },
+  privacySchema,
+  ({ input, tx, policy }: SettingsArgs<typeof privacySchema>) =>
+    updatePrivacyFieldAudiences(tx, {
+      actorUserId: policy.actorUserId,
+      audiences: input.audiences,
+    }),
+);
+
+export async function updatePrivacySettingsFormAction(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const audiences: Record<string, string> = {};
+  const values: Record<string, string> = {};
+  for (const [key, raw] of formData.entries()) {
+    if (!key.startsWith(FIELD_PREFIX) || typeof raw !== "string") continue;
+    const fieldKey = key.slice(FIELD_PREFIX.length);
+    audiences[fieldKey] = raw;
+    values[key] = raw;
+  }
+
+  try {
+    await updatePrivacySettingsAction({ audiences });
+  } catch (error) {
+    if (error instanceof FreshAuthRequiredError) {
+      redirect(`/reauth?next=${encodeURIComponent(PRIVACY_PATH)}`);
+    }
+    if (error instanceof RuleViolationError) {
+      return { status: "error", message: error.message, fieldErrors: {}, values };
+    }
+    if (error instanceof ValidationError) {
+      const fieldErrors: Record<string, string[]> = {};
+      for (const issue of error.issues) {
+        const cleanPath = issue.path.replace(/^audiences\./, "");
+        (fieldErrors[`${FIELD_PREFIX}${cleanPath}`] ??= []).push(issue.message);
+      }
+      return {
+        status: "error",
+        message: "Please correct the highlighted privacy fields.",
+        fieldErrors,
+        values,
+      };
+    }
+    if (error instanceof NotFoundError) {
+      return {
+        status: "error",
+        message: `${error.message} Reload the page and try again.`,
+        fieldErrors: {},
+        values,
+      };
+    }
+    if (error instanceof ForbiddenError) {
+      return { status: "error", message: error.message, fieldErrors: {}, values };
+    }
+    throw error;
+  }
+  redirect(`${PRIVACY_PATH}?saved=privacy`);
 }

@@ -15,3 +15,6 @@ export * from "./academics";
 export * from "./assessments";
 export * from "./readiness";
 export * from "./opportunities";
+export * from "./clubs";
+export * from "./events";
+export * from "./landing";

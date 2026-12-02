@@ -42,6 +42,33 @@ export const DEMO_BATCHES: ReadonlyArray<{
 export const DEMO_SECTIONS = ["A", "B"] as const;
 export const DEMO_STUDENTS_PER_BATCH = 60;
 
+export const DEMO_CLUBS = [
+  {
+    slug: "kaizen-tech",
+    name: "Kaizen Tech (DEMO)",
+    category: "technical" as const,
+    description: "DEMO club for engineering projects, coding sessions, and open-source sprints.",
+  },
+  {
+    slug: "nexcell",
+    name: "Nexcell (DEMO)",
+    category: "entrepreneurship" as const,
+    description: "DEMO club for product building, startups, and campus innovation.",
+  },
+  {
+    slug: "khel-society",
+    name: "Khel Society (DEMO)",
+    category: "sports" as const,
+    description: "DEMO club for athletics, team tournaments, and campus fitness.",
+  },
+  {
+    slug: "malhar",
+    name: "Malhar (DEMO)",
+    category: "cultural" as const,
+    description: "DEMO club for music, theatre, design, and campus cultural showcases.",
+  },
+] as const;
+
 const SKILL_POOL = [
   "TypeScript",
   "Python",

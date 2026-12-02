@@ -11,6 +11,7 @@ import {
   type Scope,
 } from "../authz";
 import { assertValidScope } from "../dal";
+import { getSetting } from "../settings";
 import { workContentSchema, type WorkContent } from "./input";
 
 export type WorkItemRow = typeof schema.workItem.$inferSelect;
@@ -220,7 +221,8 @@ export async function getWorkItem(
   )
     throw new NotFoundError();
   const audience = own ? "self" : scope.audience;
-  const visibility = { ...overrides, workStatus: item.status };
+  const hqAudiences = overrides?.hqAudiences ?? (await getSetting(db, "privacy.fieldAudience"));
+  const visibility = { ...overrides, hqAudiences, workStatus: item.status };
   const content = await readContent(db, item);
   const reviews = await db
     .select()

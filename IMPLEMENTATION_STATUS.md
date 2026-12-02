@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                                              |
-| ------------------ | ------------------------------------------------------------ |
-| **Overall status** | **Phases 1–17 PASS; Phase 18 in progress.**                  |
-| **Last updated**   | 2026-12-02 (Prompt 18.4)                                     |
-| **How to proceed** | Continue Phase 18 with Prompt 18.5 using `PHASE_HANDOFF.md`. |
+|                    |                                             |
+| ------------------ | ------------------------------------------- |
+| **Overall status** | **Phases 1–19 PASS.**                       |
+| **Last updated**   | 2026-12-03 (Phase 19 final audit)           |
+| **How to proceed** | Start Phase 20 Prompt 20.1 in a fresh chat. |
 
 ## Phase list
 
@@ -27,8 +27,8 @@
 | 15  | Academic records and assessment scores                     | PASS        | L    |
 | 16  | Readiness engine, configuration and ranks                  | **PASS**    | L    |
 | 17  | Student dashboard and quarterly snapshots                  | **PASS**    | M    |
-| 18  | Opportunities (manual)                                     | IN PROGRESS | M    |
-| 19  | Events, clubs, public events page and landing cards        | NOT STARTED | S–M  |
+| 18  | Opportunities (manual)                                     | **PASS**    | M    |
+| 19  | Events, clubs, public events page and landing cards        | **PASS**    | S–M  |
 | 20  | Student directory and profile view                         | NOT STARTED | M    |
 | 21  | Campus Admin overview, follow-up, team and activity        | NOT STARTED | M    |
 | 22  | HQ overview, cross-campus comparison and reports           | NOT STARTED | M    |
@@ -44,7 +44,21 @@
 
 ## Phase entries
 
-### Phase 18: Opportunities (manual) (IN PROGRESS, 2026-12-02)
+### Phase 19: Events, clubs, public events page and landing cards (PASS, 2026-12-03)
+
+**Final audit, Prompt 19.4: P19-AC-1…6 met.** Prompts 19.2–19.3 deliverables were independently verified against plan.md §9.7, §11.12, §11.16 and CR-16. Migrations 0034–0035 add events with false-by-default speaker consent, campus clubs and memberships, and HQ landing cards. Campus admins have grant-scoped CRUD; HQ manages global or campus events and campus clubs. Member events show own campus plus global events, upcoming first. Public event queries and metadata expose only public records through an allowlist projector, with speaker names only after consent. Public event routes are indexable and included in the public sitemap. Scoped event CSV exports and mutation audits are registered. Club details expose lead/member names only to authenticated same-campus members; join/leave and DEMO clubs work. HQ landing-card CRUD supports order, activation, safe internal/HTTPS links and HTTPS image URLs; only active cards render publicly.
+
+The audit reproduced and repaired an HQ club move that retained memberships from the previous campus. Populated clubs now reject campus moves without deleting membership data; membership actions lock the club row to serialize changes with moves. Empty clubs can still move. New regression coverage also explicitly denies student event edits/deletes and confirms unchanged event data. Desktop and 390 px browser traces create a consented HQ public webinar, verify anonymous listing/detail and sitemap inclusion, reject a members-only event publicly, verify campus-isolated member events and CSV scope, join/leave a club, reject anonymous/other-campus club access, and edit an existing HQ landing card before checking its saved public description. Public HTML checks exclude fixture student names, emails and roll numbers and a nonconsenting speaker name.
+
+**Validation:** guarded DB-CHECKS reset, migrated and DEMO-seeded the disposable local development database, including 12 clubs. The initial suite caught the new club-move regression; its focused repair run passed 2 files / 15 tests and the complete rerun passed **115 files / 1,218 tests**. CHECKS passed formatting, lint, strict typecheck, those **1,218 tests**, and web/worker builds. AUTHZ passed **15/15**. Full E2E passed **142 with two established gallery skips** in **10.3 minutes**, across desktop, 390 px mobile and production, with no failing or flaky tests. Direct production probes returned public events/sitemap 200, missing event 404 and anonymous private-route 307 redirects. The local settings bootstrap added defaults and an active scoring configuration for E2E; it created no users or students.
+
+Scoped TODO/FIXME, deferred carousel/feed/widget, changed-path and secret scans were clear; prompts.md §12 implementations and reserved practice behavior are untouched. Snapshot comparison confirms no existing table changes beyond the new event-to-club FK. **OQ-28 remains open for HQ's formal speaker-consent policy; the safe default is false and names require explicit consent.** Recovery: retain the additive event/club/membership/landing-card tables and audits on application rollback and use reviewed forward migrations. No dependency, commit, push, deployment or non-local database operation was added. The pre-existing Phase 18 trace-test changes were preserved. Full evidence: [Prompt 19.4 report](docs/reports/phase-19-prompt-19.4.md). Phase 20 is READY for its fresh-chat Prompt 20.1 prerequisite verification.
+
+### Phase 18: Opportunities (manual) (PASS, 2026-12-02)
+
+**Final audit, Prompt 18.5: P18-AC-1…5 met.** The three-table manual schema and server validation, campus-fixed and HQ-targeted CRUD, five-tab student portal with all filters and bookmarks, and hourly lifecycle with scoped CSV exports were verified against plan §11.6. A new integration trace posts a campus internship, filters and opens it as a same-campus student, bookmarks it, verifies another-campus denial, advances past its deadline to `closed` and then to audited auto-archive, and publishes an HQ listing to all campuses. The browser test opens Apply in a new tab against a synthetic HTTPS response and verifies student CSV export returns 403. Existing tests cover campus-admin cross-campus action denial, body target tampering, anonymous redirect, student other-campus 404, IST lifecycle boundaries, scoped export counts, and roster-only profile matching.
+
+Guarded DB-CHECKS passed local reset, migration, DEMO seed and **108 files / 1,186 tests**. CHECKS passed format, lint, typecheck, **108 files / 1,186 tests**, and web/worker builds. Full E2E passed **138 with two established skips** in **9.6 minutes** across desktop, 390 px mobile and production. AUTHZ passed **15/15**. The lifecycle job handler ran on fresh DEMO data and returned `{changed:0, archived:0, flaggedForReview:0}` because the seed contains no opportunities; fixture tests prove nonzero transitions. The required `adzuna|devpost|greenhouse|lever|rss` source scan returned no matches in `apps` or `packages`; scoped TODO/FIXME and common secret-marker scans were clear. Age is used only as a typed search filter and is not saved to a student profile or sent to analytics. §13 ingestion tables, adapters, import jobs, review queue and deduplication remain deferred. **OQ-07 stays open** for owner-approved sources; production program, degree and branch eligibility lists remain owner input, with DEMO data used locally. No new dependency, deployment or non-local database operation occurred in this audit. The worktree HEAD advanced to `69cdcb7` (`phase 18`) during the audit without a commit by this assistant; audit additions and final documentation remain uncommitted.
 
 **Prompt 18.4 implementation:** Migration 0033 adds persisted lifecycle status (`upcoming`, `open`, `closing_soon`, `closed`) and a no-deadline review flag. The hourly `opportunity.lifecycle` singleton computes state at the exact opening, closing-soon and deadline boundaries, archives published listings 14 days after the deadline, and writes a system audit for each archive. Listings without a deadline are flagged for admin/HQ review at 60 days. Settings `opportunities.closingSoonDays` (7) and `opportunities.autoArchiveDays` (14) control the thresholds; migration 0033 preserves any value previously stored under the old archive setting key. The student closing-soon filter uses the same setting. Campus admin and HQ lists and details show lifecycle/review state. The `opportunities` ListDefinition provides scoped CSV exports; campus admins receive their own listings and published HQ listings targeted to their campus, while HQ can export across campuses.
 
@@ -60,7 +74,7 @@ Campus admins can create, view, edit, publish, archive and delete only their cam
 
 Validation: guarded local DB-CHECKS reset/migrated/DEMO-seeded the disposable development database and the full test suite passed **106 files / 1,167 tests** after test expectation repairs. CHECKS passed formatting, lint, strict typecheck, **106 files / 1,167 tests**, and web/worker builds. The final full E2E rerun passed **136 tests with two established skips** in **9.7 minutes**. AUTHZ passed **15/15**. An earlier full E2E run had 134 pass, two skips and two Codeforces live-fetch failures; both affected traces passed in isolation and in the final full rerun. No dependency, commit, push, deployment or non-local DB operation was added.
 
-Migration recovery: 0031–0032 are additive. On application rollback, leave opportunity rows, target/bookmark rows and audit history in place; use a reviewed forward migration for corrections. The `origin = 'manual'` CHECK must be widened only in the separately approved ingestion phase. The owner still needs to supply production program, degree and branch eligibility lists; development uses DEMO data, so this does not block Prompt 18.3. P18-AC-3 and P18-AC-4 remain for later prompts; Phase 18 is not PASS.
+Migration recovery: 0031–0032 are additive. On application rollback, leave opportunity rows, target/bookmark rows and audit history in place; use a reviewed forward migration for corrections. The `origin = 'manual'` CHECK must be widened only in the separately approved ingestion phase. The owner still needs to supply production program, degree and branch eligibility lists; development uses DEMO data.
 
 ### Phase 17: Student dashboard and quarterly snapshots (PASS, 2026-12-02)
 

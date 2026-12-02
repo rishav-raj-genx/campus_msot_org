@@ -239,6 +239,20 @@
       "when": 1796227120258,
       "tag": "0033_good_venus",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796232715587,
+      "tag": "0034_opposite_grey_gargoyle",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796236447128,
+      "tag": "0035_superb_wind_dancer",
+      "breakpoints": true
     }
   ]
 }

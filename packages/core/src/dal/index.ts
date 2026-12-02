@@ -15,6 +15,7 @@ import {
 } from "@campus-msot/db";
 
 import { ForbiddenError, NotFoundError, project, type Scope } from "../authz";
+import { getSetting } from "../settings";
 
 export * from "./leaderboard";
 export * from "./coding-detail";
@@ -49,11 +50,14 @@ export async function countStudents(
  */
 export async function getStudentById(scope: Scope, id: string, db: Executor = getDb()) {
   assertValidScope(scope);
-  const row = await getCampusStudent(db, { campusIds: scope.campusIds, id });
+  const [row, hqAudiences] = await Promise.all([
+    getCampusStudent(db, { campusIds: scope.campusIds, id }),
+    getSetting(db, "privacy.fieldAudience"),
+  ]);
   if (!row) {
     throw new NotFoundError("Student not found.");
   }
-  return project(row, "student", scope.audience);
+  return project(row, "student", scope.audience, { hqAudiences });
 }
 
 /** List batches inside `scope`. */

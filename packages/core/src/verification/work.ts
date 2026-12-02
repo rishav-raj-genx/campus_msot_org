@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { campusCondition, schema, type Executor } from "@campus-msot/db";
 
 import { NotFoundError, project, type Scope } from "../authz";
+import { getSetting } from "../settings";
 import { getWorkItem, reviewWorkAction, type WorkContent } from "../work";
 import {
   assertReviewScope,
@@ -101,14 +102,15 @@ export async function listWorkForReview(
       ),
     )
     .orderBy(schema.workItem.submittedAt, schema.workItem.id);
+  const hqAudiences = await getSetting(db, "privacy.fieldAudience");
   return rows.map(({ item, student, campusName }) => {
     const visible = project(
       item,
       "work_item",
       item.studentId === scope.ownStudentId ? "self" : scope.audience,
-      { workStatus: item.status },
+      { workStatus: item.status, hqAudiences },
     );
-    const person = project(student, "student", scope.audience);
+    const person = project(student, "student", scope.audience, { hqAudiences });
     if (
       !visible.id ||
       !visible.kind ||
@@ -152,6 +154,7 @@ async function workDetail(
   const history: QueueReview[] = [];
   const seen = new Set<string>();
   let current: string | null = id;
+  const hqAudiences = await getSetting(db, "privacy.fieldAudience");
   while (current && !seen.has(current)) {
     seen.add(current);
     const [version] = await db
@@ -175,7 +178,7 @@ async function workDetail(
         review,
         "work_review",
         scope.ownStudentId === item.studentId ? "self" : scope.audience,
-        { workStatus: version.status },
+        { workStatus: version.status, hqAudiences },
       );
       history.push({
         reviewer: visible.reviewerUserId ? name : "Reviewer",

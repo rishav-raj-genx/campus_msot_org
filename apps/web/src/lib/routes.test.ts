@@ -35,6 +35,7 @@ describe("routes and proxy next sanitizer", () => {
   it("keeps canonical public and reserved practice route constants", () => {
     expect(PUBLIC_ROUTES).toContain("/");
     expect(PUBLIC_ROUTES).toContain("/practice");
+    expect(PUBLIC_ROUTES).toContain("/events");
     expect(RESERVED_PRACTICE_ROUTES).toContain("/ide");
     expect(RESERVED_PRACTICE_ROUTES).toContain("/mock-tests*");
   });

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 
-import { schema, type Executor } from "@campus-msot/db";
+import { getDb, schema, type Executor } from "@campus-msot/db";
 
 import {
   FIELD_REGISTRY,
@@ -8,8 +8,10 @@ import {
   ValidationError,
   type FieldAudienceCeiling,
   type FieldOverrides,
+  type NonAnonymousAudience,
   type Scope,
 } from "../authz";
+import { getSetting } from "../settings";
 import { assertValidScope } from "./index";
 
 export interface ProfileVisibilityChoice {
@@ -62,14 +64,20 @@ export function validateProfileVisibility(choices: readonly ProfileVisibilityCho
   }
 }
 
+export async function getHqFieldAudiences(
+  db: Executor = getDb(),
+): Promise<Readonly<Record<string, NonAnonymousAudience>>> {
+  return getSetting(db, "privacy.fieldAudience");
+}
+
 export async function getOwnFieldVisibility(scope: Scope, db: Executor): Promise<FieldOverrides> {
   const rows = await db
     .select()
     .from(schema.fieldVisibilityOverride)
     .where(eq(schema.fieldVisibilityOverride.studentId, ownId(scope)));
-  const audiences: Record<string, FieldAudienceCeiling> = {};
-  for (const row of rows) audiences[row.fieldKey] = audience(row.audience);
-  return { audiences };
+  const studentAudiences: Record<string, FieldAudienceCeiling> = {};
+  for (const row of rows) studentAudiences[row.fieldKey] = audience(row.audience);
+  return { studentAudiences };
 }
 
 export async function setOwnFieldVisibility(

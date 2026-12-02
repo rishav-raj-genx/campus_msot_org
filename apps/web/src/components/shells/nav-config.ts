@@ -28,7 +28,7 @@ export const PUBLIC_NAV: readonly NavItem[] = [
     status: "live",
     deliveredBy: "Phase 5 (placeholder; full module deferred, prompts.md §12)",
   },
-  { id: "events", label: "Events", href: "/events", status: "planned", deliveredBy: "Phase 19" },
+  { id: "events", label: "Events", href: "/events", status: "live", deliveredBy: "Phase 19" },
 ];
 
 /** The header's call to action. */
@@ -138,6 +138,20 @@ export const ADMIN_NAV: readonly NavItem[] = [
     status: "live",
     deliveredBy: "Phase 18",
   },
+  {
+    id: "events",
+    label: "Events",
+    href: "/admin/events",
+    status: "live",
+    deliveredBy: "Phase 19",
+  },
+  {
+    id: "clubs",
+    label: "Clubs",
+    href: "/admin/clubs",
+    status: "live",
+    deliveredBy: "Phase 19",
+  },
   { id: "team", label: "Team", href: "/admin/team", status: "planned", deliveredBy: "Phase 21" },
 ];
 
@@ -148,6 +162,20 @@ export const HQ_NAV: readonly NavItem[] = [
     href: "/hq/opportunities",
     status: "live",
     deliveredBy: "Phase 18",
+  },
+  {
+    id: "events",
+    label: "Events",
+    href: "/hq/events",
+    status: "live",
+    deliveredBy: "Phase 19",
+  },
+  {
+    id: "clubs",
+    label: "Clubs",
+    href: "/hq/clubs",
+    status: "live",
+    deliveredBy: "Phase 19",
   },
   {
     id: "readiness",

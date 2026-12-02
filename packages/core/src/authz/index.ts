@@ -44,13 +44,21 @@ export {
 } from "./errors";
 export {
   allowedKeysFor,
+  allRegisteredFields,
+  AUDIENCE_RANK,
+  clampAudienceToMax,
+  effectiveThreshold,
   FIELD_REGISTRY,
+  getRegisteredField,
   isFieldAllowed,
+  NON_ANONYMOUS_AUDIENCES,
   project,
+  validatePrivacyFieldAudiences,
   type EntityKey,
   type FieldAudienceCeiling,
   type FieldDefinition,
   type FieldOverrides,
+  type NonAnonymousAudience,
 } from "./fields";
 export { ACTION_POLICIES, can } from "./policies";
 export {

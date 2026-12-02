@@ -134,6 +134,14 @@ test("student opportunities: campus visibility, filters, bookmark, safe apply an
     const apply = page.getByRole("link", { name: /Apply/ });
     await expect(apply).toHaveAttribute("href", "https://example.test/apply");
     await expect(apply).toHaveAttribute("rel", /noopener noreferrer/);
+    await page.context().route("https://example.test/apply", async (route) => {
+      await route.fulfill({ status: 200, contentType: "text/html", body: "DEMO application" });
+    });
+    const [applyTab] = await Promise.all([page.waitForEvent("popup"), apply.click()]);
+    await expect(applyTab).toHaveURL("https://example.test/apply");
+    await applyTab.close();
+    const exportResponse = await page.request.get("/api/v1/exports/opportunities.csv");
+    expect(exportResponse.status()).toBe(403);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: /Saved/ })).toBeVisible();
     await page.goto("/app/opportunities/saved");

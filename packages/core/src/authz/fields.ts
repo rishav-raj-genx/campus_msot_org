@@ -14,10 +14,37 @@ export type EntityKey =
   | "student_profile"
   | "external_account"
   | "campus"
+  | "academic_session"
+  | "program"
+  | "batch"
+  | "section"
+  | "batch_session_year"
+  | "enrolment"
+  | "role_assignment"
   | "notification"
   | "academic_profile"
   | "semester_result"
   | "internal_assessment"
+  | "platform_sync_state"
+  | "coding_metrics_current"
+  | "coding_metrics_history"
+  | "manual_stat_submission"
+  | "gh_owner"
+  | "gh_repository"
+  | "gh_pull_request"
+  | "oss_metrics_current"
+  | "github_activity_current"
+  | "assessment_type"
+  | "assessment_score"
+  | "readiness_score_current"
+  | "readiness_snapshot"
+  | "readiness_snapshot_row"
+  | "opportunity"
+  | "opportunity_target_campus"
+  | "opportunity_bookmark"
+  | "club"
+  | "club_membership"
+  | "event"
   | WorkEntityKey;
 
 /**
@@ -27,7 +54,16 @@ export type EntityKey =
 export type FieldAudienceCeiling =
   "anonymous" | "members" | "campus_admin_student" | "campus_admin_staff" | "super_admin";
 
-const AUDIENCE_RANK: Readonly<Record<FieldAudienceCeiling, number>> = {
+export type NonAnonymousAudience = Exclude<FieldAudienceCeiling, "anonymous">;
+
+export const NON_ANONYMOUS_AUDIENCES = [
+  "members",
+  "campus_admin_student",
+  "campus_admin_staff",
+  "super_admin",
+] as const satisfies readonly NonAnonymousAudience[];
+
+export const AUDIENCE_RANK: Readonly<Record<FieldAudienceCeiling, number>> = {
   anonymous: 0,
   members: 1,
   campus_admin_student: 2,
@@ -49,7 +85,11 @@ export interface FieldDefinition<K extends string = string> {
 
 export interface FieldOverrides {
   readonly workStatus?: "draft" | "pending" | "verified" | "rejected" | "correction_pending";
-  /** Per-field audience overrides (e.g. from HQ settings or `field_visibility_override`). */
+  /** HQ-configured per-field audience overrides from `system_setting` (`privacy.fieldAudience`). */
+  readonly hqAudiences?: Readonly<Record<string, FieldAudienceCeiling>>;
+  /** Student per-field narrowing/opt-in overrides (`field_visibility_override`). */
+  readonly studentAudiences?: Readonly<Record<string, FieldAudienceCeiling>>;
+  /** Legacy/unit-test combined overrides map (treated as HQ/effective override when `hqAudiences` is omitted). */
   readonly audiences?: Readonly<Record<string, FieldAudienceCeiling>>;
   /** Student opt-in (`student_profile.shareResumeWithMembers`) widening resume to `members`. */
   readonly shareResumeWithMembers?: boolean;
@@ -362,34 +402,597 @@ export const FIELD_REGISTRY: Readonly<Record<EntityKey, readonly FieldDefinition
       false,
     ),
   ],
+  academic_session: [
+    ...["id", "label", "startsOn", "endsOn", "isCurrent"].map((key) =>
+      field("academic_session", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("academic_session", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  program: [
+    ...["id", "code", "name", "durationYears"].map((key) =>
+      field("program", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("program", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  batch: [
+    ...["id", "campusId", "programId", "startYear", "endYear", "label", "status"].map((key) =>
+      field("batch", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("batch", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  section: [
+    ...["id", "batchId", "code"].map((key) =>
+      field("section", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("section", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  batch_session_year: [
+    ...["batchId", "sessionId", "yearOfStudy"].map((key) =>
+      field("batch_session_year", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("batch_session_year", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  enrolment: [
+    ...["id", "studentId", "batchId", "sectionId", "isActive"].map((key) =>
+      field("enrolment", key, "members", "members", false, true),
+    ),
+    ...["startsOn", "endsOn", "reason"].map((key) =>
+      field("enrolment", key, "campus_admin_student", "campus_admin_student", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("enrolment", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  role_assignment: [
+    ...["id", "userId", "role", "campusId", "title", "grantedAt"].map((key) =>
+      field("role_assignment", key, "campus_admin_student", "campus_admin_staff", false, false),
+    ),
+    ...["grantedBy", "revokedBy", "revokedAt", "reason", "createdAt", "updatedAt"].map((key) =>
+      field("role_assignment", key, "super_admin", "super_admin", true, false),
+    ),
+  ],
+  platform_sync_state: [
+    ...["externalAccountId", "status", "lastAttemptAt", "lastSuccessAt"].map((key) =>
+      field("platform_sync_state", key, "members", "members", false, true),
+    ),
+    ...["nextDueAt", "consecutiveFailures", "failureReason", "adapterVersion"].map((key) =>
+      field(
+        "platform_sync_state",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        false,
+        true,
+      ),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("platform_sync_state", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  coding_metrics_current: [
+    ...[
+      "studentId",
+      "platform",
+      "rating",
+      "maxRating",
+      "rankTitle",
+      "maxRankTitle",
+      "lastContestDelta",
+      "stars",
+      "solvedTotal",
+      "solvedEasy",
+      "solvedMedium",
+      "solvedHard",
+      "contestsCount",
+      "globalRank",
+      "streakCurrent",
+      "streakMax",
+      "problemPoints",
+      "fieldAvailability",
+      "source",
+      "asOf",
+    ].map((key) => field("coding_metrics_current", key, "members", "members", false, true)),
+    field(
+      "coding_metrics_current",
+      "verifiedBy",
+      "campus_admin_student",
+      "campus_admin_student",
+      false,
+      true,
+    ),
+  ],
+  coding_metrics_history: [
+    ...[
+      "id",
+      "studentId",
+      "platform",
+      "rating",
+      "maxRating",
+      "rankTitle",
+      "maxRankTitle",
+      "lastContestDelta",
+      "stars",
+      "solvedTotal",
+      "solvedEasy",
+      "solvedMedium",
+      "solvedHard",
+      "contestsCount",
+      "globalRank",
+      "streakCurrent",
+      "streakMax",
+      "problemPoints",
+      "fieldAvailability",
+      "source",
+      "asOf",
+      "capturedAt",
+    ].map((key) => field("coding_metrics_history", key, "members", "members", false, true)),
+    field(
+      "coding_metrics_history",
+      "verifiedBy",
+      "campus_admin_student",
+      "campus_admin_student",
+      false,
+      true,
+    ),
+  ],
+  manual_stat_submission: [
+    ...[
+      "id",
+      "studentId",
+      "externalAccountId",
+      "platform",
+      "payload",
+      "evidenceUrl",
+      "status",
+      "reason",
+    ].map((key) =>
+      field(
+        "manual_stat_submission",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        false,
+        true,
+      ),
+    ),
+    ...["reviewedBy", "reviewedAt", "createdAt", "updatedAt"].map((key) =>
+      field(
+        "manual_stat_submission",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        false,
+        false,
+      ),
+    ),
+  ],
+  gh_owner: [
+    ...["id", "githubId", "login", "type", "htmlUrl"].map((key) =>
+      field("gh_owner", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("gh_owner", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  gh_repository: [
+    ...["id", "githubId", "ownerId", "fullName", "isFork", "isPrivate", "htmlUrl"].map((key) =>
+      field("gh_repository", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("gh_repository", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  gh_pull_request: [
+    ...[
+      "id",
+      "githubId",
+      "nodeId",
+      "repositoryId",
+      "externalAccountId",
+      "studentId",
+      "authorGithubId",
+      "authorLogin",
+      "authorIsBot",
+      "number",
+      "title",
+      "htmlUrl",
+      "state",
+      "mergedAt",
+      "closedAt",
+      "ghCreatedAt",
+      "ghUpdatedAt",
+      "isDraft",
+      "labels",
+      "qualifying",
+      "lastSyncedAt",
+    ].map((key) => field("gh_pull_request", key, "members", "members", false, true)),
+    ...["disqualifyReason", "adminReason"].map((key) =>
+      field("gh_pull_request", key, "campus_admin_student", "campus_admin_student", false, true),
+    ),
+    ...["disqualifiedBy", "createdAt", "updatedAt"].map((key) =>
+      field("gh_pull_request", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  oss_metrics_current: [
+    ...[
+      "studentId",
+      "totalQualifying",
+      "open",
+      "merged",
+      "closedUnmerged",
+      "reposCount",
+      "orgsCount",
+      "mergedExternalVerified",
+      "lastPrAt",
+      "asOf",
+    ].map((key) => field("oss_metrics_current", key, "members", "members", false, true)),
+  ],
+  github_activity_current: [
+    ...["studentId", "contributions365d", "restrictedContributions365d", "asOf"].map((key) =>
+      field("github_activity_current", key, "members", "members", false, true),
+    ),
+  ],
+  assessment_type: [
+    ...["id", "code", "name", "maxScore", "scoreArea", "active"].map((key) =>
+      field("assessment_type", key, "members", "members", false, true),
+    ),
+    ...["createdAt", "updatedAt"].map((key) =>
+      field("assessment_type", key, "campus_admin_staff", "campus_admin_staff", false, false),
+    ),
+  ],
+  assessment_score: [
+    ...[
+      "id",
+      "studentId",
+      "assessmentTypeId",
+      "assessedOn",
+      "score",
+      "maxScoreAtEntry",
+      "source",
+    ].map((key) =>
+      field("assessment_score", key, "campus_admin_student", "campus_admin_student", true, true),
+    ),
+    ...["evaluatorUserId", "testAttemptId", "notes", "createdAt", "updatedAt"].map((key) =>
+      field("assessment_score", key, "campus_admin_student", "campus_admin_staff", true, false),
+    ),
+  ],
+  readiness_score_current: [
+    ...[
+      "studentId",
+      "configVersionId",
+      "total",
+      "academics",
+      "dsa",
+      "projectsGithub",
+      "csFundamentals",
+      "openSource",
+      "hackathons",
+      "communicationAptitude",
+      "category",
+      "explanation",
+      "batchRank",
+      "batchSize",
+      "computedAt",
+    ].map((key) =>
+      field(
+        "readiness_score_current",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        true,
+        true,
+      ),
+    ),
+    ...["campusRank", "campusSize"].map((key) =>
+      field(
+        "readiness_score_current",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        true,
+        false,
+      ),
+    ),
+    ...["msotRank", "msotSize", "msotYearRank", "inputHash"].map((key) =>
+      field("readiness_score_current", key, "super_admin", "super_admin", true, false),
+    ),
+  ],
+  readiness_snapshot: [
+    ...["id", "label", "status", "takenAt", "configVersionId", "note"].map((key) =>
+      field("readiness_snapshot", key, "campus_admin_student", "campus_admin_student", false, true),
+    ),
+    ...["takenBy", "hiddenAt", "hiddenBy", "createdAt", "updatedAt"].map((key) =>
+      field("readiness_snapshot", key, "super_admin", "super_admin", false, false),
+    ),
+  ],
+  readiness_snapshot_row: [
+    ...[
+      "snapshotId",
+      "studentId",
+      "campusId",
+      "batchId",
+      "sectionId",
+      "configVersionId",
+      "total",
+      "academics",
+      "dsa",
+      "projectsGithub",
+      "csFundamentals",
+      "openSource",
+      "hackathons",
+      "communicationAptitude",
+      "category",
+      "batchRank",
+      "batchSize",
+    ].map((key) =>
+      field(
+        "readiness_snapshot_row",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        true,
+        true,
+      ),
+    ),
+    ...["campusRank", "campusSize"].map((key) =>
+      field(
+        "readiness_snapshot_row",
+        key,
+        "campus_admin_student",
+        "campus_admin_student",
+        true,
+        false,
+      ),
+    ),
+    ...["msotRank", "msotSize", "msotYearRank"].map((key) =>
+      field("readiness_snapshot_row", key, "super_admin", "super_admin", true, false),
+    ),
+  ],
+  opportunity: [
+    ...[
+      "id",
+      "category",
+      "subcategory",
+      "title",
+      "organiser",
+      "descriptionMd",
+      "applyUrl",
+      "sourceUrl",
+      "origin",
+      "mode",
+      "locations",
+      "isPaid",
+      "compMin",
+      "compMax",
+      "currency",
+      "compPeriod",
+      "opensAt",
+      "deadlineAt",
+      "deadlineTz",
+      "startsOn",
+      "endsOn",
+      "publishStatus",
+      "lifecycleStatus",
+      "eligYears",
+      "eligDegrees",
+      "eligBranches",
+      "eligMinAge",
+      "eligMaxAge",
+      "eligGender",
+      "eligGenderNote",
+      "eligRegions",
+      "experienceLevel",
+      "skills",
+      "requiredDocuments",
+      "eligibilityNotes",
+      "contact",
+      "bannerUrl",
+      "ownerScope",
+      "ownerCampusId",
+      "targetsAll",
+    ].map((key) => field("opportunity", key, "members", "members", false, true)),
+    ...[
+      "sourceId",
+      "sourceExternalId",
+      "needsReview",
+      "dedupeKey",
+      "sourceVerifiedAt",
+      "lastCheckedAt",
+      "searchVector",
+      "createdBy",
+      "updatedBy",
+      "createdAt",
+      "updatedAt",
+    ].map((key) =>
+      field("opportunity", key, "campus_admin_student", "campus_admin_student", false, false),
+    ),
+  ],
+  opportunity_target_campus: [
+    ...["opportunityId", "campusId"].map((key) =>
+      field("opportunity_target_campus", key, "members", "members", false, true),
+    ),
+  ],
+  opportunity_bookmark: [
+    ...["studentId", "opportunityId"].map((key) =>
+      field("opportunity_bookmark", key, "super_admin", "super_admin", true, true),
+    ),
+  ],
+  club: [
+    ...[
+      "id",
+      "campusId",
+      "slug",
+      "name",
+      "category",
+      "description",
+      "logoUrl",
+      "leadStudentId",
+      "mentors",
+    ].map((key) => field("club", key, "members", "members", false, true)),
+    ...["createdBy", "updatedBy", "createdAt", "updatedAt"].map((key) =>
+      field("club", key, "campus_admin_student", "campus_admin_student", false, false),
+    ),
+  ],
+  club_membership: [
+    ...["clubId", "studentId", "role", "joinedAt"].map((key) =>
+      field("club_membership", key, "members", "members", false, true),
+    ),
+  ],
+  event: [
+    // Public event fields (CR-16 / OQ-28; speakerName is additionally consent-gated at runtime).
+    ...[
+      "slug",
+      "title",
+      "descriptionMd",
+      "posterUrl",
+      "registrationUrl",
+      "startsAt",
+      "endsAt",
+      "category",
+      "speakerName",
+    ].map((key) => field("event", key, "anonymous", "anonymous", false, true)),
+    ...["id", "campusId", "clubId", "visibility"].map((key) =>
+      field("event", key, "members", "members", false, true),
+    ),
+    ...["speakerConsent", "createdBy", "updatedBy", "createdAt", "updatedAt"].map((key) =>
+      field("event", key, "campus_admin_student", "campus_admin_student", false, false),
+    ),
+  ],
 };
 
-function clampToMax(
+export function clampAudienceToMax(
   requested: FieldAudienceCeiling,
   maxAudience: FieldAudienceCeiling,
 ): FieldAudienceCeiling {
   return AUDIENCE_RANK[requested] < AUDIENCE_RANK[maxAudience] ? maxAudience : requested;
 }
 
-function effectiveThreshold(
+const REGISTRY_BY_KEY = new Map<string, FieldDefinition>(
+  Object.values(FIELD_REGISTRY)
+    .flat()
+    .map((def) => [`${def.entity}.${def.key}`, def]),
+);
+
+/** Return every registered field definition in deterministic entity/key order. */
+export function allRegisteredFields(): readonly FieldDefinition[] {
+  return Object.values(FIELD_REGISTRY).flat();
+}
+
+/** Look up a single registered field by `"<entity>.<key>"`. */
+export function getRegisteredField(fullKey: string): FieldDefinition | undefined {
+  return REGISTRY_BY_KEY.get(fullKey);
+}
+
+/**
+ * Validate a map of HQ privacy audience overrides (`privacy.fieldAudience`):
+ * - every key must be a registered field whose `maxAudience !== "anonymous"`;
+ * - `anonymous` is never accepted;
+ * - requested audience must be no wider than `def.maxAudience`.
+ */
+export function validatePrivacyFieldAudiences(
+  input: Readonly<Record<string, unknown>>,
+):
+  | { ok: true; value: Record<string, NonAnonymousAudience> }
+  | { ok: false; issues: Array<{ path: string; message: string }> } {
+  const issues: Array<{ path: string; message: string }> = [];
+  const normalized: Record<string, NonAnonymousAudience> = {};
+
+  for (const [fullKey, rawAudience] of Object.entries(input)) {
+    const def = REGISTRY_BY_KEY.get(fullKey);
+    if (!def) {
+      issues.push({ path: fullKey, message: `Unknown field key: ${fullKey}.` });
+      continue;
+    }
+    if (def.maxAudience === "anonymous") {
+      issues.push({
+        path: fullKey,
+        message: `${fullKey} is a fixed public field and cannot be modified here.`,
+      });
+      continue;
+    }
+    if (
+      typeof rawAudience !== "string" ||
+      !(NON_ANONYMOUS_AUDIENCES as readonly string[]).includes(rawAudience)
+    ) {
+      issues.push({
+        path: fullKey,
+        message: `${fullKey} cannot be set to "${String(rawAudience)}".`,
+      });
+      continue;
+    }
+    const requested = rawAudience as NonAnonymousAudience;
+    if (AUDIENCE_RANK[requested] < AUDIENCE_RANK[def.maxAudience]) {
+      issues.push({
+        path: fullKey,
+        message: `${fullKey} cannot be widened past ${def.maxAudience}.`,
+      });
+      continue;
+    }
+    if (requested !== def.defaultAudience) {
+      normalized[fullKey] = requested;
+    }
+  }
+
+  if (issues.length > 0) {
+    return { ok: false, issues };
+  }
+  return { ok: true, value: normalized };
+}
+
+/**
+ * Effective audience threshold for `def`:
+ * `min(HQ setting, registry maximum)` adjusted by allowed student opt-ins (and student narrowing).
+ * Remember: wider audience = lower `AUDIENCE_RANK`, narrower audience = higher `AUDIENCE_RANK`.
+ */
+export function effectiveThreshold(
   def: FieldDefinition,
   overrides?: FieldOverrides,
 ): FieldAudienceCeiling {
-  let threshold = def.defaultAudience;
   const fullKey = `${def.entity}.${def.key}`;
-  const override = overrides?.audiences?.[fullKey] ?? overrides?.audiences?.[def.key];
-  if (override) {
-    threshold = clampToMax(override, def.maxAudience);
-  }
-  if (
+  const hqRaw =
+    overrides?.hqAudiences?.[fullKey] ??
+    overrides?.audiences?.[fullKey] ??
+    overrides?.audiences?.[def.key] ??
+    def.defaultAudience;
+  const hqEffective = clampAudienceToMax(hqRaw, def.maxAudience);
+
+  // If HQ narrowed the field strictly beyond its default, student opt-ins cannot widen it back.
+  const hqNarrowedPastDefault = AUDIENCE_RANK[hqEffective] > AUDIENCE_RANK[def.defaultAudience];
+  let threshold: FieldAudienceCeiling = hqEffective;
+
+  const studentOverride = overrides?.studentAudiences?.[fullKey];
+  if (studentOverride) {
+    if (
+      def.studentOptInAudience &&
+      studentOverride === def.studentOptInAudience &&
+      !hqNarrowedPastDefault
+    ) {
+      threshold = clampAudienceToMax(def.studentOptInAudience, def.maxAudience);
+    } else if (AUDIENCE_RANK[studentOverride] > AUDIENCE_RANK[hqEffective]) {
+      threshold = clampAudienceToMax(studentOverride, def.maxAudience);
+    }
+  } else if (
+    !overrides?.audiences?.[fullKey] &&
+    !overrides?.audiences?.[def.key] &&
+    !hqNarrowedPastDefault &&
     def.entity === "student_profile" &&
     def.key === "resumeUrl" &&
-    !override &&
     overrides?.shareResumeWithMembers === true
   ) {
-    threshold = clampToMax("members", def.maxAudience);
+    threshold = clampAudienceToMax("members", def.maxAudience);
   }
-  return clampToMax(threshold, def.maxAudience);
+
+  return clampAudienceToMax(threshold, def.maxAudience);
 }
 
 /** Check whether a single registered field is visible to `audience`. */

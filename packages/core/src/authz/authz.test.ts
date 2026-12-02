@@ -1,4 +1,4 @@
-import { getTableColumns } from "drizzle-orm";
+import { getTableColumns, getTableName, is, Table } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 
 import { schema } from "@campus-msot/db";
@@ -514,29 +514,138 @@ describe("scopeFor() and DS-1 / DS-3 / DS-5 / DS-6", () => {
 });
 
 describe("Field registry and project()", () => {
-  it("registers every column of campus, student, student_profile, and external_account", () => {
-    const entityTables = {
+  it("registers every column of every DTO-exposed entity and allows anonymous max only on public campus and public event fields", () => {
+    const dtoEntityTables = {
       campus: schema.campus,
+      academic_session: schema.academicSession,
+      program: schema.program,
+      batch: schema.batch,
+      section: schema.section,
+      batch_session_year: schema.batchSessionYear,
+      enrolment: schema.enrolment,
+      role_assignment: schema.roleAssignment,
       student: schema.student,
       student_profile: schema.studentProfile,
       external_account: schema.externalAccount,
+      notification: schema.notification,
       academic_profile: schema.academicProfile,
       semester_result: schema.semesterResult,
       internal_assessment: schema.internalAssessment,
+      work_item: schema.workItem,
+      project: schema.project,
+      achievement: schema.achievement,
+      certificate: schema.certificate,
+      hackathon_entry: schema.hackathonEntry,
+      oss_evidence: schema.ossEvidence,
+      oss_program: schema.ossProgram,
+      work_review: schema.workReview,
+      platform_sync_state: schema.platformSyncState,
+      coding_metrics_current: schema.codingMetricsCurrent,
+      coding_metrics_history: schema.codingMetricsHistory,
+      manual_stat_submission: schema.manualStatSubmission,
+      gh_owner: schema.ghOwner,
+      gh_repository: schema.ghRepository,
+      gh_pull_request: schema.ghPullRequest,
+      oss_metrics_current: schema.ossMetricsCurrent,
+      github_activity_current: schema.githubActivityCurrent,
+      assessment_type: schema.assessmentType,
+      assessment_score: schema.assessmentScore,
+      readiness_score_current: schema.readinessScoreCurrent,
+      readiness_snapshot: schema.readinessSnapshot,
+      readiness_snapshot_row: schema.readinessSnapshotRow,
+      opportunity: schema.opportunity,
+      opportunity_target_campus: schema.opportunityTargetCampus,
+      opportunity_bookmark: schema.opportunityBookmark,
+      club: schema.club,
+      club_membership: schema.clubMembership,
+      event: schema.event,
     } as const;
 
-    for (const [entity, table] of Object.entries(entityTables) as Array<
-      [keyof typeof entityTables, (typeof entityTables)[keyof typeof entityTables]]
+    // Non-DTO auth/infrastructure/configuration tables explicitly excluded from FIELD_REGISTRY.
+    const internalInfraTables = new Set<string>([
+      "user",
+      "session",
+      "account",
+      "verification",
+      "two_factor",
+      "activation_token",
+      "allowed_email_domain",
+      "system_setting",
+      "audit_log",
+      "rate_limit_bucket",
+      "import_job",
+      "import_job_row",
+      "worker_heartbeat",
+      "handle_conflict",
+      "field_visibility_override",
+      "adapter_health",
+      "codeforces_cursor",
+      "provider_request_clock",
+      "github_oauth_state",
+      "oss_policy_version",
+      "scoring_config_version",
+      "landing_card",
+    ]);
+
+    const registeredTableSet = new Set<string>(
+      Object.values(dtoEntityTables).map((t) => getTableName(t)),
+    );
+    expect(registeredTableSet.size).toBe(Object.keys(dtoEntityTables).length);
+
+    // Every exported pgTable in @campus-msot/db must be either DTO-registered or explicitly infra.
+    for (const value of Object.values(schema)) {
+      if (is(value, Table)) {
+        const tableName = getTableName(value);
+        expect(
+          registeredTableSet.has(tableName) || internalInfraTables.has(tableName),
+          `Schema table "${tableName}" must be registered in FIELD_REGISTRY or listed as internal infra`,
+        ).toBe(true);
+      }
+    }
+
+    // Every EntityKey in FIELD_REGISTRY must be covered here.
+    expect(Object.keys(FIELD_REGISTRY).sort()).toEqual(Object.keys(dtoEntityTables).sort());
+
+    for (const [entity, table] of Object.entries(dtoEntityTables) as Array<
+      [keyof typeof dtoEntityTables, (typeof dtoEntityTables)[keyof typeof dtoEntityTables]]
     >) {
       const tableCols = Object.keys(getTableColumns(table)).sort();
       const registeredCols = FIELD_REGISTRY[entity].map((f) => f.key).sort();
-      expect(registeredCols).toEqual(tableCols);
+      expect(registeredCols, `Column mismatch for entity "${entity}"`).toEqual(tableCols);
     }
 
-    // No non-campus field ever has maxAudience === "anonymous"
-    for (const entity of ["student", "student_profile", "external_account"] as const) {
-      for (const def of FIELD_REGISTRY[entity]) {
-        expect(def.maxAudience).not.toBe("anonymous");
+    const expectedPublicCampusFields = new Set([
+      "id",
+      "slug",
+      "name",
+      "displayLabel",
+      "city",
+      "state",
+      "description",
+    ]);
+    const expectedPublicEventFields = new Set([
+      "slug",
+      "title",
+      "descriptionMd",
+      "posterUrl",
+      "registrationUrl",
+      "startsAt",
+      "endsAt",
+      "category",
+      "speakerName",
+    ]);
+
+    for (const [entity, defs] of Object.entries(FIELD_REGISTRY)) {
+      for (const def of defs) {
+        if (def.maxAudience === "anonymous") {
+          if (entity === "campus") {
+            expect(expectedPublicCampusFields.has(def.key), `${entity}.${def.key}`).toBe(true);
+          } else if (entity === "event") {
+            expect(expectedPublicEventFields.has(def.key), `${entity}.${def.key}`).toBe(true);
+          } else {
+            throw new Error(`Unexpected anonymous maxAudience on ${entity}.${def.key}`);
+          }
+        }
       }
     }
   });
@@ -652,6 +761,45 @@ describe("Field registry and project()", () => {
     ]);
     expect(publicCampus).not.toHaveProperty("settings");
     expect(publicCampus).not.toHaveProperty("status");
+  });
+
+  it("computes effective audience as min(HQ setting, registry max) with student opt-ins and HQ narrowing precedence", () => {
+    const profileRow = {
+      studentId: "stu-1",
+      bio: "Hello",
+      skills: ["ts"],
+      resumeUrl: "https://drive.example.com/resume.pdf",
+    };
+
+    // HQ narrows bio to campus_admin_student -> members no longer see bio; campus admins still do.
+    const narrowedBio = { hqAudiences: { "student_profile.bio": "campus_admin_student" as const } };
+    expect(project(profileRow, "student_profile", "members", narrowedBio)).not.toHaveProperty(
+      "bio",
+    );
+    expect(
+      project(profileRow, "student_profile", "campus_admin_student", narrowedBio),
+    ).toHaveProperty("bio", "Hello");
+
+    // Student opt-in reveals resumeUrl when HQ keeps default, but HQ narrowing overrides opt-in.
+    expect(
+      project(profileRow, "student_profile", "members", {
+        hqAudiences: {},
+        shareResumeWithMembers: true,
+      }),
+    ).toHaveProperty("resumeUrl");
+    expect(
+      project(profileRow, "student_profile", "members", {
+        hqAudiences: { "student_profile.resumeUrl": "campus_admin_staff" },
+        shareResumeWithMembers: true,
+      }),
+    ).not.toHaveProperty("resumeUrl");
+
+    // Attempted HQ widening in overrides is clamped to registry maxAudience.
+    expect(
+      project({ rollNo: "R-1", fullName: "Student" }, "student", "members", {
+        hqAudiences: { "student.rollNo": "members", "student.fullName": "anonymous" },
+      }),
+    ).toEqual({ fullName: "Student" });
   });
 });
 

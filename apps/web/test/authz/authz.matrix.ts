@@ -144,6 +144,7 @@ export const HQ_SETTINGS_ACTION_KEYS = [
   "settings.update_staleness",
   "settings.update_rate_limits",
   "settings.update_security",
+  "settings.update_privacy",
 ] as const;
 
 const CAMPUS_PUBLIC_FORBIDDEN_KEYS: readonly string[] = [
@@ -240,6 +241,66 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
       outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
     }),
   ),
+  {
+    key: "route.app.events",
+    kind: "route",
+    module: "events_clubs",
+    outcomes: { ...OWN_HANDLE_OUTCOMES, anon: "redirect_login" },
+  },
+  ...["route.admin.events", "route.admin.events_new", "route.admin.events_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "events_clubs" as const,
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  })),
+  ...["route.hq.events", "route.hq.events_new", "route.hq.events_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "events_clubs" as const,
+    outcomes: HQ_ROUTE_OUTCOMES,
+  })),
+  ...["event.create", "event.update", "event.delete"].map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "events_clubs" as const,
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  })),
+  ...["route.app.clubs", "route.app.club_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "events_clubs" as const,
+    outcomes: { ...OWN_HANDLE_OUTCOMES, anon: "redirect_login" as const },
+  })),
+  ...["route.admin.clubs", "route.admin.clubs_new", "route.admin.clubs_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "events_clubs" as const,
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  })),
+  ...["route.hq.clubs", "route.hq.clubs_new", "route.hq.clubs_detail"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "events_clubs" as const,
+    outcomes: HQ_ROUTE_OUTCOMES,
+  })),
+  ...["club.create", "club.update", "club.delete"].map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "events_clubs" as const,
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  })),
+  ...["club.join", "club.leave"].map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "events_clubs" as const,
+    outcomes: OWN_HANDLE_OUTCOMES,
+  })),
+  ...["landing_card.create", "landing_card.update", "landing_card.delete"].map((key) => ({
+    key,
+    kind: "action" as const,
+    module: "settings" as const,
+    outcomes: HQ_ACTION_OUTCOMES,
+  })),
   {
     key: "route.hq.readiness",
     kind: "route",
@@ -495,6 +556,32 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     notes: "Active campus public projector only; inactive campuses return 404.",
   },
   { key: "route.public.practice", kind: "route", module: "practice", outcomes: PUBLIC_ALLOW_ALL },
+  {
+    key: "route.public.events",
+    kind: "route",
+    module: "public",
+    outcomes: PUBLIC_ALLOW_ALL,
+    forbiddenKeys: {
+      anonymous: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent", "studentId"],
+      members: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent", "studentId"],
+      campus_admin_student: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent"],
+      campus_admin_staff: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent"],
+      super_admin: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent"],
+    },
+  },
+  {
+    key: "route.public.event_detail",
+    kind: "route",
+    module: "public",
+    outcomes: PUBLIC_ALLOW_ALL,
+    forbiddenKeys: {
+      anonymous: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent", "studentId"],
+      members: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent", "studentId"],
+      campus_admin_student: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent"],
+      campus_admin_staff: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent"],
+      super_admin: ["campusId", "clubId", "createdBy", "updatedBy", "speakerConsent"],
+    },
+  },
   { key: "route.public.about", kind: "route", module: "public", outcomes: PUBLIC_ALLOW_ALL },
   { key: "route.public.help", kind: "route", module: "public", outcomes: PUBLIC_ALLOW_ALL },
   { key: "route.public.privacy", kind: "route", module: "public", outcomes: PUBLIC_ALLOW_ALL },
@@ -788,6 +875,18 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     module: "settings",
     outcomes: HQ_ROUTE_OUTCOMES,
   },
+  {
+    key: "route.hq.settings_landing",
+    kind: "route",
+    module: "settings",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
+  {
+    key: "route.hq.settings_privacy",
+    kind: "route",
+    module: "settings",
+    outcomes: HQ_ROUTE_OUTCOMES,
+  },
 
   // ── API endpoints ──────────────────────────────────────────────────────────────────────────────
   {
@@ -1042,6 +1141,9 @@ export const INCOMPLETE_STUDENT_EXPECTATIONS: {
     "route.app.settings": "allow",
     "route.app.programming": "redirect_onboarding",
     "route.app.programming_platform": "redirect_onboarding",
+    "route.app.events": "redirect_onboarding",
+    "route.app.clubs": "redirect_onboarding",
+    "route.app.club_detail": "redirect_onboarding",
   },
   actions: {
     "onboarding.save_required": "allow",

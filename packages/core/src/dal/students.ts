@@ -8,7 +8,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, or, sql, type SQL } from
 
 import { campusCondition, getDb, schema, type Executor } from "@campus-msot/db";
 
-import { ForbiddenError, project, type Scope } from "../authz";
+import { ForbiddenError, project, type FieldOverrides, type Scope } from "../authz";
 import {
   DEFAULT_ACTIVE_STUDENT_STATUSES,
   listOffset,
@@ -20,6 +20,7 @@ import {
   type StudentListStatus,
 } from "../list";
 import { assertValidScope } from "./index";
+import { getHqFieldAudiences } from "./profile-visibility";
 
 const {
   academicSession,
@@ -309,7 +310,11 @@ function baseStudentsCountFrom(db: Executor) {
 
 type RawStudentListRow = Awaited<ReturnType<typeof baseStudentsFrom>>[number];
 
-function projectStudentListRow(row: RawStudentListRow, scope: Scope): StudentListRow {
+function projectStudentListRow(
+  row: RawStudentListRow,
+  scope: Scope,
+  overrides?: FieldOverrides,
+): StudentListRow {
   const projectedStudent = project(
     {
       id: row.id,
@@ -328,8 +333,14 @@ function projectStudentListRow(row: RawStudentListRow, scope: Scope): StudentLis
     },
     "student",
     scope.audience,
+    overrides,
   );
-  const projectedProfile = project({ track: row.track }, "student_profile", scope.audience);
+  const projectedProfile = project(
+    { track: row.track },
+    "student_profile",
+    scope.audience,
+    overrides,
+  );
 
   return {
     ...(projectedStudent as Omit<
@@ -376,14 +387,17 @@ export async function listStudents(
     return { rows: [], total: 0, page: 1, pageSize };
   }
 
-  const rawRows = await baseStudentsFrom(db)
-    .where(where)
-    .orderBy(...buildStudentListOrderBy(listQuery.sort))
-    .limit(pageSize)
-    .offset(offset);
+  const [rawRows, hqAudiences] = await Promise.all([
+    baseStudentsFrom(db)
+      .where(where)
+      .orderBy(...buildStudentListOrderBy(listQuery.sort))
+      .limit(pageSize)
+      .offset(offset),
+    getHqFieldAudiences(db),
+  ]);
 
   return {
-    rows: rawRows.map((row) => projectStudentListRow(row, scope)),
+    rows: rawRows.map((row) => projectStudentListRow(row, scope, { hqAudiences })),
     total,
     page,
     pageSize,
@@ -403,10 +417,13 @@ export async function listStudentsUnpaginated(
   db: Executor = getDb(),
 ): Promise<StudentListRow[]> {
   const where = buildStudentListWhere(scope, query.filters);
-  const rawRows = await baseStudentsFrom(db)
-    .where(where)
-    .orderBy(...buildStudentListOrderBy(query.sort));
-  return rawRows.map((row) => projectStudentListRow(row, scope));
+  const [rawRows, hqAudiences] = await Promise.all([
+    baseStudentsFrom(db)
+      .where(where)
+      .orderBy(...buildStudentListOrderBy(query.sort)),
+    getHqFieldAudiences(db),
+  ]);
+  return rawRows.map((row) => projectStudentListRow(row, scope, { hqAudiences }));
 }
 
 /**

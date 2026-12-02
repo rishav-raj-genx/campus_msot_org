@@ -11,11 +11,15 @@ import {
   batch,
   batchSessionYear,
   campus,
+  club,
+  clubMembership,
   enrolment,
+  event,
   externalAccount,
   fieldVisibilityOverride,
   importJob,
   importJobRow,
+  landingCard,
   rateLimitBucket,
   section,
   student,
@@ -723,11 +727,14 @@ describe("plan.md §9.1 conventions", () => {
       "batch_session_year",
       "campus",
       "certificate",
+      "club",
+      "club_membership",
       "codeforces_cursor",
 
       "coding_metrics_current",
       "coding_metrics_history",
       "enrolment",
+      "event",
       "external_account",
       "field_visibility_override",
       "gh_owner",
@@ -740,6 +747,7 @@ describe("plan.md §9.1 conventions", () => {
       "import_job",
       "import_job_row",
       "internal_assessment",
+      "landing_card",
       "manual_stat_submission",
       "notification",
       "opportunity",
@@ -907,5 +915,207 @@ describe("plan.md §9.1 conventions", () => {
           }),
         { code: UNIQUE, constraint: "import_job_row_job_row_no_key" },
       );
+    }));
+});
+
+describe("P19 event schema", () => {
+  it("enforces slug uniqueness, speakerConsent default, ends_at >= starts_at, and HTTPS URLs", () =>
+    withRollback(async (db) => {
+      const c = await makeCampus(db);
+      const u = await makeUser(db);
+      const startsAt = new Date("2026-12-10T10:00:00.000Z");
+      const endsAt = new Date("2026-12-10T11:30:00.000Z");
+
+      const [inserted] = await db
+        .insert(event)
+        .values({
+          campusId: c.id,
+          slug: "demo-campus-workshop",
+          title: "DEMO Campus Workshop",
+          descriptionMd: "Workshop description",
+          registrationUrl: "https://events.mirai.test/register",
+          startsAt,
+          endsAt,
+          category: "workshop",
+          createdBy: u.id,
+          updatedBy: u.id,
+        })
+        .returning();
+      expect(inserted?.visibility).toBe("members");
+      expect(inserted?.speakerConsent).toBe(false);
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(event).values({
+            campusId: null,
+            slug: "demo-campus-workshop",
+            title: "Duplicate Slug",
+            descriptionMd: "Desc",
+            registrationUrl: "https://events.mirai.test/register",
+            startsAt,
+            endsAt,
+            category: "webinar",
+            createdBy: u.id,
+            updatedBy: u.id,
+          }),
+        { code: UNIQUE, constraint: "event_slug_key" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(event).values({
+            campusId: null,
+            slug: "bad-dates-event",
+            title: "Bad Dates",
+            descriptionMd: "Desc",
+            registrationUrl: "https://events.mirai.test/register",
+            startsAt: endsAt,
+            endsAt: startsAt,
+            category: "webinar",
+            createdBy: u.id,
+            updatedBy: u.id,
+          }),
+        { code: CHECK, constraint: "event_dates_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(event).values({
+            campusId: null,
+            slug: "bad-reg-url-event",
+            title: "Insecure URL",
+            descriptionMd: "Desc",
+            registrationUrl: "http://events.mirai.test/register",
+            startsAt,
+            endsAt,
+            category: "webinar",
+            createdBy: u.id,
+            updatedBy: u.id,
+          }),
+        { code: CHECK, constraint: "event_registration_https_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(event).values({
+            campusId: null,
+            slug: "bad-poster-url-event",
+            title: "Insecure Poster",
+            descriptionMd: "Desc",
+            posterUrl: "http://events.mirai.test/poster.png",
+            registrationUrl: "https://events.mirai.test/register",
+            startsAt,
+            endsAt,
+            category: "webinar",
+            createdBy: u.id,
+            updatedBy: u.id,
+          }),
+        { code: CHECK, constraint: "event_poster_https_check" },
+      );
+    }));
+});
+
+describe("P19 club, club_membership, and landing_card schema", () => {
+  it("enforces UNIQUE(campus_id, slug), PK(club_id, student_id), and landing_card link/image constraints", () =>
+    withRollback(async (db) => {
+      const c1 = await makeCampus(db);
+      const c2 = await makeCampus(db);
+      const s = await makeStudent(db, c1.id);
+      const u = await makeUser(db);
+
+      const [c1Club] = await db
+        .insert(club)
+        .values({
+          campusId: c1.id,
+          slug: "kaizen-tech",
+          name: "Kaizen Tech",
+          category: "technical",
+          description: "Tech club",
+        })
+        .returning();
+      expect(c1Club).toBeDefined();
+
+      // Same slug on another campus is permitted.
+      await expect(
+        db.insert(club).values({
+          campusId: c2.id,
+          slug: "kaizen-tech",
+          name: "Kaizen Tech",
+          category: "technical",
+          description: "Tech club",
+        }),
+      ).resolves.toBeDefined();
+
+      // Same slug on the same campus is rejected.
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(club).values({
+            campusId: c1.id,
+            slug: "kaizen-tech",
+            name: "Duplicate",
+            category: "technical",
+            description: "Dup",
+          }),
+        { code: UNIQUE, constraint: "club_campus_slug_key" },
+      );
+
+      await db.insert(clubMembership).values({ clubId: c1Club!.id, studentId: s.id });
+      await expectPgError(
+        db,
+        (sp) => sp.insert(clubMembership).values({ clubId: c1Club!.id, studentId: s.id }),
+        { code: UNIQUE, constraint: "club_membership_club_id_student_id_pk" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(landingCard).values({
+            title: "Bad link card",
+            description: "Invalid protocol",
+            link: "http://example.test/bad",
+            order: 0,
+            active: true,
+            createdBy: u.id,
+            updatedBy: u.id,
+          }),
+        { code: CHECK, constraint: "landing_card_link_check" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) =>
+          sp.insert(landingCard).values({
+            title: "Bad image card",
+            description: "Invalid image protocol",
+            link: "/events",
+            imageUrl: "http://cdn.mirai.test/img.png",
+            order: 0,
+            active: true,
+            createdBy: u.id,
+            updatedBy: u.id,
+          }),
+        { code: CHECK, constraint: "landing_card_image_https_check" },
+      );
+
+      await expect(
+        db
+          .insert(landingCard)
+          .values({
+            title: "Valid Card",
+            description: "Internal path and HTTPS image",
+            link: "/events",
+            imageUrl: "https://cdn.mirai.test/img.png",
+            order: 1,
+            active: true,
+            createdBy: u.id,
+            updatedBy: u.id,
+          })
+          .returning(),
+      ).resolves.toBeDefined();
     }));
 });

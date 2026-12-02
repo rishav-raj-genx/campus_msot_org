@@ -44,6 +44,7 @@ import {
   addEmailDomainAction,
   setEmailDomainActiveAction,
   updateAccessSettingsAction,
+  updatePrivacySettingsAction,
   updateRateLimitSettingsAction,
   updateSecuritySettingsAction,
   updateStalenessSettingsAction,
@@ -360,4 +361,9 @@ export const HQ_SETTINGS_ACTION_PROBES: Readonly<Record<string, Probe>> = {
     ),
   "settings.update_security": (ctx) =>
     updateSecuritySettingsAction({ requireMfaForCampusAdmins: true }, probeDeps(ctx)),
+  "settings.update_privacy": (ctx) =>
+    updatePrivacySettingsAction(
+      { audiences: { "student_profile.bio": "campus_admin_student" } },
+      probeDeps(ctx),
+    ),
 };

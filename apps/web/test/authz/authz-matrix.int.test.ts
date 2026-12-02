@@ -23,6 +23,7 @@ import {
   ProfileIncompleteError,
   ROUTE_MANIFEST,
   UnauthenticatedError,
+  ValidationError,
   action,
   allowedKeysFor,
   can,
@@ -48,6 +49,7 @@ import {
   type AuthzFixtureSet,
 } from "@campus-msot/core/authz/testing";
 import { getPublicCampusBySlug, getStudentById, listStudents } from "@campus-msot/core/dal";
+import { getPublicEventBySlug, listPublicEvents } from "@campus-msot/core/events";
 import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
 import { ACADEMIC_ACTION_PROBES } from "./academic-probes";
@@ -60,7 +62,9 @@ import {
   type AuthzMatrixRow,
   type MatrixOutcome,
 } from "./authz.matrix";
+import { CLUB_AND_LANDING_ACTION_PROBES } from "./club-landing-probes";
 import { CODEFORCES_ACTION_PROBES } from "./codeforces-probes";
+import { EVENT_ACTION_PROBES } from "./event-probes";
 import { GITHUB_ACTION_PROBES } from "./github-probes";
 import { HANDLE_ACTION_PROBES } from "./handle-probes";
 import {
@@ -109,6 +113,7 @@ import {
 import {
   addEmailDomainAction,
   updateAccessSettingsAction,
+  updatePrivacySettingsAction,
   updateSecuritySettingsAction,
 } from "@/lib/hq-settings-actions";
 import {
@@ -137,6 +142,9 @@ import {
 } from "@/lib/students-list";
 import { loadOwnWork, loadOwnWorkItem } from "@/lib/work-page";
 import "@/lib/auth-actions";
+import "@/lib/club-actions";
+import "@/lib/event-actions";
+import "@/lib/landing-actions";
 import "@/app/api/v1/me/route";
 import { proxy } from "@/proxy";
 
@@ -155,6 +163,8 @@ const ACTION_PROBES: Readonly<Record<string, Probe>> = {
   ...HANDLE_ACTION_PROBES,
   ...ONBOARDING_ACTION_PROBES,
   ...OPPORTUNITY_ACTION_PROBES,
+  ...EVENT_ACTION_PROBES,
+  ...CLUB_AND_LANDING_ACTION_PROBES,
   ...JOB_ACTION_PROBES,
 };
 
@@ -344,6 +354,17 @@ async function assertRouteExecution(
         tx,
       );
       expect(inactiveCampus).toBeNull();
+    }
+    if (row.key === "route.public.events" || row.key === "route.public.event_detail") {
+      const scope = await scopeFor(entry.viewer, "public", "read", { db: tx });
+      const events = await listPublicEvents(scope, {}, tx);
+      for (const ev of events) {
+        assertNoForbiddenKeys(ev, row.forbiddenKeys?.[entry.audience], `${row.key} (${fixtureId})`);
+      }
+      if (row.key === "route.public.event_detail") {
+        const missing = await getPublicEventBySlug(scope, "nonexistent-members-only-event", tx);
+        expect(missing).toBeNull();
+      }
     }
     expect(expected).toBe("allow");
     return;
@@ -916,6 +937,12 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
             probeDeps(ctxFor(actor.viewer)),
           ),
         ).rejects.toBeInstanceOf(ForbiddenError);
+        await expect(
+          updatePrivacySettingsAction(
+            { audiences: { "student_profile.bio": "campus_admin_student" } },
+            probeDeps(ctxFor(actor.viewer)),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenError);
       }
 
       // Stale Super Admin sessions must re-authenticate within 15 minutes.
@@ -930,10 +957,34 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       await expect(
         updateSecuritySettingsAction({ requireMfaForCampusAdmins: true }, probeDeps(ctxFor(stale))),
       ).rejects.toThrow(/Re-authentication within 15 minutes/);
+      await expect(
+        updatePrivacySettingsAction(
+          { audiences: { "student_profile.bio": "campus_admin_student" } },
+          probeDeps(ctxFor(stale)),
+        ),
+      ).rejects.toThrow(/Re-authentication within 15 minutes/);
+
+      // Widening past maxAudience or setting anonymous is rejected on the server.
+      await expect(
+        updatePrivacySettingsAction(
+          { audiences: { "student.rollNo": "members" } },
+          probeDeps(ctxFor(sa.viewer)),
+        ),
+      ).rejects.toBeInstanceOf(ValidationError);
+      await expect(
+        updatePrivacySettingsAction(
+          { audiences: { "student_profile.bio": "anonymous" } },
+          probeDeps(ctxFor(sa.viewer)),
+        ),
+      ).rejects.toBeInstanceOf(ValidationError);
 
       // Fresh SA change writes a settings.update audit row with before and after values.
       await updateAccessSettingsAction(
         { crossCampus: false, studentScope: "all" },
+        probeDeps(ctxFor(sa.viewer)),
+      );
+      await updatePrivacySettingsAction(
+        { audiences: { "student_profile.bio": "campus_admin_student" } },
         probeDeps(ctxFor(sa.viewer)),
       );
       const audits = await tx
@@ -950,6 +1001,12 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
         entityType: "system_setting",
         before: { "directory.crossCampus": true, "leaderboard.studentScope": "cohort" },
         after: { "directory.crossCampus": false, "leaderboard.studentScope": "all" },
+      });
+      expect(audits).toContainEqual({
+        action: "settings.update",
+        entityType: "system_setting",
+        before: { "privacy.fieldAudience": {} },
+        after: { "privacy.fieldAudience": { "student_profile.bio": "campus_admin_student" } },
       });
     }));
 

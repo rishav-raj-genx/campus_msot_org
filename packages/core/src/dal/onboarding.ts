@@ -43,6 +43,7 @@ import {
 import { assertValidScope } from "./index";
 import { consumeProfileSave } from "./profile-rate-limit";
 import {
+  getHqFieldAudiences,
   getOwnFieldVisibility,
   setOwnFieldVisibility,
   validateProfileVisibility,
@@ -149,7 +150,10 @@ export async function getOwnProfileSnapshot(
   const handles = await listStudentHandles(scope, studentId, db);
   const visibility = await getOwnFieldVisibility(scope, db);
   const resumeAudience =
-    visibility.audiences?.["student_profile.resumeUrl"] ?? visibility.audiences?.resumeUrl;
+    visibility.studentAudiences?.["student_profile.resumeUrl"] ??
+    visibility.studentAudiences?.resumeUrl ??
+    visibility.audiences?.["student_profile.resumeUrl"] ??
+    visibility.audiences?.resumeUrl;
   const leetcode = handles.find((h) => h.platform === "leetcode");
 
   const missingRequired: string[] = [];
@@ -229,11 +233,14 @@ export async function getOwnMemberPreview(
     .where(eq(studentProfile.studentId, snapshot.studentId));
   const share = options.shareResumeWithMembers ?? snapshot.profile.shareResumeWithMembers;
 
-  const storedVisibility = await getOwnFieldVisibility(scope, db);
+  const [hqAudiences, storedVisibility] = await Promise.all([
+    getHqFieldAudiences(db),
+    getOwnFieldVisibility(scope, db),
+  ]);
   const visibility = {
-    ...storedVisibility,
-    audiences: {
-      ...storedVisibility.audiences,
+    hqAudiences,
+    studentAudiences: {
+      ...storedVisibility.studentAudiences,
       ...(options.shareResumeWithMembers === undefined
         ? {}
         : {

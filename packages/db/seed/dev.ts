@@ -10,6 +10,7 @@ import {
   batch,
   batchSessionYear,
   campus,
+  club,
   enrolment,
   externalAccount,
   program,
@@ -20,6 +21,7 @@ import {
 import {
   DEMO_BATCHES,
   DEMO_CAMPUSES,
+  DEMO_CLUBS,
   DEMO_PROGRAM,
   DEMO_SECTIONS,
   DEMO_SESSION,
@@ -237,6 +239,30 @@ export async function seedDev(db: Executor): Promise<SeedSummary> {
       set: { active: true },
     });
 
+  // DEMO clubs per campus (plan.md §2.4 legacy club names, DEMO seed only).
+  await db
+    .insert(club)
+    .values(
+      [...campusId.values()].flatMap((cId) =>
+        DEMO_CLUBS.map((item) => ({
+          campusId: cId,
+          slug: item.slug,
+          name: item.name,
+          category: item.category,
+          description: item.description,
+          mentors: [],
+        })),
+      ),
+    )
+    .onConflictDoUpdate({
+      target: [club.campusId, club.slug],
+      set: {
+        name: excluded("name"),
+        category: excluded("category"),
+        description: excluded("description"),
+      },
+    });
+
   return demoCounts(db, [...campusId.values()]);
 }
 
@@ -290,5 +316,6 @@ export async function demoCounts(db: Executor, campusIds: string[]): Promise<See
         .from(allowedEmailDomain)
         .where(inArray(allowedEmailDomain.domain, [DEMO_STUDENT_DOMAIN, DEMO_STAFF_DOMAIN])),
     ),
+    club: await count(db.select({ n }).from(club).where(inArray(club.campusId, campusIds))),
   };
 }

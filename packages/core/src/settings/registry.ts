@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  NON_ANONYMOUS_AUDIENCES,
+  validatePrivacyFieldAudiences,
+  type NonAnonymousAudience,
+} from "../authz/fields";
+
 /**
  * Typed registry of `system_setting` keys (plan.md §9.3, §20 "Configuration values").
  * Every key has a Zod schema and a default. A missing row means "use the default"; a stored value
@@ -122,6 +128,25 @@ export const SETTINGS = {
     default: 30,
     description: "Profile saves allowed per student per hour (§11.2).",
     consumer: "Phase 10 (profile editing)",
+  }),
+  "privacy.fieldAudience": define({
+    schema: z
+      .record(z.string(), z.enum(NON_ANONYMOUS_AUDIENCES))
+      .superRefine((value, ctx) => {
+        const checked = validatePrivacyFieldAudiences(value);
+        if (!checked.ok) {
+          for (const issue of checked.issues) {
+            ctx.addIssue({ code: "custom", path: [issue.path], message: issue.message });
+          }
+        }
+      })
+      .transform((value): Record<string, NonAnonymousAudience> => {
+        const checked = validatePrivacyFieldAudiences(value);
+        return checked.ok ? checked.value : value;
+      }),
+    default: {},
+    description: "HQ per-field audience overrides within registry hard maximums (§4.5, §11.12).",
+    consumer: "Phase 20 (field privacy & directory)",
   }),
 } as const;
 

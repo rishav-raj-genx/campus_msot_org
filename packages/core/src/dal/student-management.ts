@@ -28,6 +28,7 @@ import { MailDeliveryError, type Mailer } from "../mail";
 import { revokeAdminGrant, type RevokeResult } from "./hq-admins";
 import { assertHqScope } from "./hq-structure";
 import { assertValidScope } from "./index";
+import { getHqFieldAudiences } from "./profile-visibility";
 import { mapConstraintErrors, RuleViolationError } from "./rules";
 
 import type { AuditActor } from "../audit";
@@ -960,14 +961,20 @@ export async function getStudentDetail(
     yearOfStudy = yearRow?.yearOfStudy ?? null;
   }
 
-  const activeGrant = await findActiveCampusAdminGrant(db, row.student.userId);
+  const [activeGrant, hqAudiences] = await Promise.all([
+    findActiveCampusAdminGrant(db, row.student.userId),
+    getHqFieldAudiences(db),
+  ]);
   const projectedStudent = project(
     row.student as unknown as Record<string, unknown>,
     "student",
     scope.audience,
+    { hqAudiences },
   );
   const projectedProfile = profileRow
-    ? project(profileRow as unknown as Record<string, unknown>, "student_profile", scope.audience)
+    ? project(profileRow as unknown as Record<string, unknown>, "student_profile", scope.audience, {
+        hqAudiences,
+      })
     : {};
 
   const profileCompletion = computeProfileCompletionPercent({

@@ -273,9 +273,42 @@ export default async function HqSettingsPage({
         <SecurityForm requireMfa={view["security.requireMfaForCampusAdmins"].value} />
       </Section>
 
+      <Section
+        id="landing-cards"
+        title="Landing page cards"
+        description="Configure the active highlight cards shown on the public Campus MSOT landing page."
+      >
+        <div>
+          <Link
+            href="/hq/settings/landing"
+            className="text-sm font-medium text-accent-text underline"
+          >
+            Manage landing cards →
+          </Link>
+        </div>
+      </Section>
+
+      <Section
+        id="privacy"
+        title="Field privacy"
+        description="Control the minimum audience required to view each registered field within the registry's hard maximums."
+      >
+        <div>
+          <Link
+            href="/hq/settings/privacy"
+            className="text-sm font-medium text-accent-text underline"
+          >
+            Manage field privacy →
+          </Link>
+        </div>
+      </Section>
+
       <p className="text-sm text-text-muted">
-        Per-field privacy (Phase 20), scoring (Phase 16) and landing-page cards (Phase 19) are
-        configured in later phases.
+        Scoring configuration lives in{" "}
+        <Link href="/hq/readiness/config" className="text-accent-text underline">
+          Readiness configuration
+        </Link>
+        .
       </p>
     </div>
   );

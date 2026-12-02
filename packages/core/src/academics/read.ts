@@ -12,6 +12,7 @@ import {
   type Scope,
 } from "../authz";
 import { assertValidScope } from "../dal";
+import { getSetting } from "../settings";
 
 export interface AcademicRecordView {
   readonly tenthPct?: string | null;
@@ -57,7 +58,11 @@ export async function getAcademicRecord(
       ),
     );
   if (!student) throw new NotFoundError();
-  const keys = allowedKeysFor("academic_profile", scope.audience, overrides);
+  const effectiveOverrides: FieldOverrides = {
+    ...overrides,
+    hqAudiences: overrides?.hqAudiences ?? (await getSetting(db, "privacy.fieldAudience")),
+  };
+  const keys = allowedKeysFor("academic_profile", scope.audience, effectiveOverrides);
   if (!keys.length) return null;
   const [raw] = await db
     .select({
@@ -79,9 +84,9 @@ export async function getAcademicRecord(
     },
     "academic_profile",
     scope.audience,
-    overrides,
+    effectiveOverrides,
   );
-  const semesters = allowedKeysFor("semester_result", scope.audience, overrides).length
+  const semesters = allowedKeysFor("semester_result", scope.audience, effectiveOverrides).length
     ? (
         await db
           .select({
@@ -92,9 +97,9 @@ export async function getAcademicRecord(
           .from(schema.semesterResult)
           .where(eq(schema.semesterResult.studentId, studentId))
           .orderBy(asc(schema.semesterResult.semesterNo))
-      ).map((row) => project(row, "semester_result", scope.audience, overrides))
+      ).map((row) => project(row, "semester_result", scope.audience, effectiveOverrides))
     : undefined;
-  const internals = allowedKeysFor("internal_assessment", scope.audience, overrides).length
+  const internals = allowedKeysFor("internal_assessment", scope.audience, effectiveOverrides).length
     ? (
         await db
           .select({
@@ -109,7 +114,7 @@ export async function getAcademicRecord(
           .from(schema.internalAssessment)
           .where(eq(schema.internalAssessment.studentId, studentId))
           .orderBy(asc(schema.internalAssessment.semesterNo), asc(schema.internalAssessment.heldOn))
-      ).map((row) => project(row, "internal_assessment", scope.audience, overrides))
+      ).map((row) => project(row, "internal_assessment", scope.audience, effectiveOverrides))
     : undefined;
   return { ...summary, ...(semesters ? { semesters } : {}), ...(internals ? { internals } : {}) };
 }

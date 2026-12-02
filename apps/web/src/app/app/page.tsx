@@ -78,6 +78,22 @@ export default async function MemberHomePage() {
           All notifications
         </Link>
       </section>
+      <section aria-labelledby="events-heading" className="space-y-2">
+        <h2 id="events-heading" className="text-xl font-semibold">
+          Events &amp; Clubs
+        </h2>
+        <p className="text-sm text-text-muted">
+          Browse upcoming campus events, global Mirai programmes, and student clubs.
+        </p>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/app/events" className="text-accent-text underline">
+            View campus &amp; global events
+          </Link>
+          <Link href="/app/clubs" className="text-accent-text underline">
+            Explore campus clubs
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

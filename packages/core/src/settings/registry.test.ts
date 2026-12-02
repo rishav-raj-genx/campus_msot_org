@@ -47,6 +47,31 @@ describe("settings registry", () => {
     ).toBe(false);
     expect(SETTINGS["exports.fileTtlHours"].schema.safeParse(0).success).toBe(false);
     expect(SETTINGS["directory.crossCampus"].schema.safeParse("true").success).toBe(false);
+    expect(
+      SETTINGS["privacy.fieldAudience"].schema.safeParse({
+        "student_profile.bio": "campus_admin_student",
+      }).success,
+    ).toBe(true);
+    expect(
+      SETTINGS["privacy.fieldAudience"].schema.safeParse({
+        "student_profile.bio": "anonymous",
+      }).success,
+    ).toBe(false);
+    expect(
+      SETTINGS["privacy.fieldAudience"].schema.safeParse({
+        "student.rollNo": "members",
+      }).success,
+    ).toBe(false);
+    expect(
+      SETTINGS["privacy.fieldAudience"].schema.safeParse({
+        "campus.name": "members",
+      }).success,
+    ).toBe(false);
+    expect(
+      SETTINGS["privacy.fieldAudience"].schema.safeParse({
+        "unknown.field": "super_admin",
+      }).success,
+    ).toBe(false);
   });
 
   it("settingDefaults returns one row per key, as copies", () => {

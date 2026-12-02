@@ -10,6 +10,7 @@ import {
   academicSession,
   allowedEmailDomain,
   campus,
+  club,
   enrolment,
   externalAccount,
   student,
@@ -37,6 +38,7 @@ const EXPECTED = {
   enrolment: 300,
   external_account: 60 + 10, // every 10th: github + codeforces; every 30th: + leetcode
   allowed_email_domain: 2,
+  club: 12,
 };
 
 async function campusIdsBySlug(db: Executor) {
@@ -98,6 +100,18 @@ describe("seed:dev", () => {
         { slug: "bangalore", name: "Rathinam · Bangalore (confirm)" },
         { slug: "ghaziabad", name: "Ghaziabad" },
         { slug: "jaipur", name: "Jaipur" },
+      ]);
+      const clubs = await db
+        .select({ name: club.name, slug: club.slug })
+        .from(club)
+        .where(
+          eq(club.campusId, campuses.length > 0 ? (await campusIdsBySlug(db)).ghaziabad! : ""),
+        );
+      expect(clubs.map((item) => item.name).sort()).toEqual([
+        "Kaizen Tech (DEMO)",
+        "Khel Society (DEMO)",
+        "Malhar (DEMO)",
+        "Nexcell (DEMO)",
       ]);
 
       const current = await db
