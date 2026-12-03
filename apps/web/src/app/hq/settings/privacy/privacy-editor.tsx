@@ -59,7 +59,10 @@ export function PrivacyEditor({ fields }: PrivacyEditorProps) {
         />
       </div>
 
-      <div className="overflow-x-auto rounded-card border border-border-subtle bg-card-bg">
+      <div
+        className="min-w-0 max-w-full overflow-x-auto rounded-card border border-border-subtle bg-card-bg"
+        style={{ contain: "layout paint" }}
+      >
         <table className="w-full text-left text-sm" data-testid="privacy-registry-table">
           <thead className="border-b border-border-subtle bg-surface-sunken text-xs uppercase text-text-muted">
             <tr>

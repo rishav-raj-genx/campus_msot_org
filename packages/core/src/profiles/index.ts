@@ -16,3 +16,4 @@ export {
   type ProfileHandlePlatform,
 } from "./normalize";
 export { editProfileSchema, type EditProfileInput } from "./edit";
+export { buildProfileSlugBase, generateProfileSlug, PROFILE_SLUG_PATTERN } from "./slug";

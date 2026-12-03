@@ -9,6 +9,8 @@ import { CODING_METRIC_KEYS, type CodingMetrics } from "@campus-msot/integration
 import { ForbiddenError, scopeFor } from "../authz";
 import { seedAuthzFixtures } from "../authz/testing";
 import { executeCsvExport, LEETCODE_RANKING_EXPORT, parseExportSearchParams } from "../exports";
+import { listOssLeaderboard } from "../oss";
+import { setSetting } from "../settings";
 import { recordAdapterResult } from "../sync";
 import {
   administrativeLeaderboard,
@@ -65,6 +67,52 @@ async function metric(
 }
 
 describe("student programming leaderboard", () => {
+  it("honors HQ and student field narrowing in programming and OSS payloads and filters", () =>
+    withRollback(async (db) => {
+      const { fixtures } = await seedAuthzFixtures(db);
+      if (!fixtures.stuG2.viewer.authenticated) throw new Error("Expected member fixture.");
+      const ownId = fixtures.stuG1.studentId!;
+      await metric(db, ownId, "leetcode", { rating: 2711, problemPoints: 12345 });
+      const scope = await scopeFor(fixtures.stuG1.viewer, "leaderboards", "read", { db });
+      await setSetting(db, "privacy.fieldAudience", {
+        "student.fullName": "super_admin",
+        "student_profile.profileSlug": "super_admin",
+        "coding_metrics_current.rating": "super_admin",
+        "coding_metrics_current.problemPoints": "super_admin",
+      });
+      await db.insert(schema.fieldVisibilityOverride).values({
+        studentId: ownId,
+        fieldKey: "external_account.handle",
+        audience: "super_admin",
+      });
+      const data = await leaderboard(scope, "leetcode", programmingQuery("leetcode", {}), db);
+      expect(data.ownRow).toMatchObject({
+        name: "Student",
+        profileSlug: null,
+        handle: null,
+        rating: null,
+        problemPoints: null,
+        rank: null,
+      });
+      const filtered = await leaderboard(
+        scope,
+        "leetcode",
+        programmingQuery("leetcode", { minRating: "2700" }),
+        db,
+      );
+      expect(filtered.rows).toEqual([]);
+      const named = await leaderboard(
+        scope,
+        "leetcode",
+        programmingQuery("leetcode", { name: fixtures.stuG2.viewer.name }),
+        db,
+      );
+      expect(named.rows).toEqual([]);
+      const ossScope = await scopeFor(fixtures.stuG1.viewer, "open_source", "read", { db });
+      const ossRows = await listOssLeaderboard(ossScope, {}, db);
+      expect(ossRows.every((row) => row.name === "Student" && row.profileSlug === null)).toBe(true);
+    }));
+
   it("ranks one scoped cohort with competition ties, NULL unranked and not-linked last", () =>
     withRollback(async (db) => {
       const { fixtures, campuses } = await seedAuthzFixtures(db);

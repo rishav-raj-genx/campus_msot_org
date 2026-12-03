@@ -1,11 +1,11 @@
 "use client";
 
+import Link from "next/link";
+
 import type { ProgrammingLeaderboardRow, ProgrammingPlatform } from "@campus-msot/core/dal";
 import type { ReactNode } from "react";
 
 import { DataStateBadge } from "@/components/ui/data-state-badge";
-import { Drawer } from "@/components/ui/modal";
-import { SafeExternalLink } from "@/components/ui/safe-external-link";
 import { formatAbsolute, formatRelative } from "@/lib/format-time";
 
 interface LeaderboardTableProps {
@@ -13,6 +13,7 @@ interface LeaderboardTableProps {
   readonly ownRow?: ProgrammingLeaderboardRow | null;
   readonly rows: readonly ProgrammingLeaderboardRow[];
   readonly now: Date;
+  readonly zone?: "app" | "admin" | "hq";
 }
 
 const value = (metric: number | string | null): ReactNode =>
@@ -122,96 +123,25 @@ function metricCells(platform: ProgrammingPlatform, row: ProgrammingLeaderboardR
   );
 }
 
-function detailFields(
-  platform: ProgrammingPlatform,
-  row: ProgrammingLeaderboardRow,
-): readonly (readonly [string, ReactNode])[] {
-  if (platform === "leetcode")
-    return [
-      ["Total solved", value(row.solvedTotal)],
-      ["Easy", value(row.solvedEasy)],
-      ["Medium", value(row.solvedMedium)],
-      ["Hard", value(row.solvedHard)],
-      ["Problem points", value(row.problemPoints)],
-      ["Contest rating", value(row.rating)],
-      ["Contests", value(row.contestsCount)],
-      ["Badge", value(row.rankTitle)],
-      ["Streak", value(row.streakCurrent)],
-    ];
-  if (platform === "codeforces")
-    return [
-      ["Rating", value(row.rating)],
-      ["Max rating", value(row.maxRating)],
-      ["Rank title", value(row.rankTitle)],
-      ["Solved", value(row.solvedTotal)],
-      ["Contests", value(row.contestsCount)],
-      ["Last contest Δ", value(row.lastContestDelta)],
-    ];
-  return [
-    ["Rating", value(row.rating)],
-    ["Highest rating", value(row.maxRating)],
-    ["Stars", row.stars === null ? "Not available" : `${row.stars} ★`],
-    ["Solved", value(row.solvedTotal)],
-    ["Contests", value(row.contestsCount)],
-  ];
-}
-
-function StudentDrawer({
-  platform,
-  row,
-  own,
-}: {
-  readonly platform: ProgrammingPlatform;
-  readonly row: ProgrammingLeaderboardRow;
-  readonly own: boolean;
-}) {
-  return (
-    <Drawer
-      title={`${row.name} · ${platform === "codechef" ? "CodeChef" : platform === "codeforces" ? "Codeforces" : "LeetCode"}`}
-      description="Platform statistics. The full member profile view arrives in Phase 20."
-      trigger={
-        <button type="button" className="text-left font-medium text-accent-text underline">
-          {row.name}
-        </button>
-      }
-    >
-      <div className="space-y-5" data-testid={`programming-drawer-${row.studentId}`}>
-        <DataStateBadge
-          state={row.state}
-          at={row.lastSuccessAt ?? row.asOf}
-          reason={row.failureReason ?? undefined}
-        />
-        <dl className="grid gap-3 sm:grid-cols-2">
-          {detailFields(platform, row).map(([label, entry]) => (
-            <div key={label}>
-              <dt className="text-sm text-text-muted">{label}</dt>
-              <dd className="font-medium">{entry}</dd>
-            </div>
-          ))}
-        </dl>
-        {row.profileUrl ? (
-          <SafeExternalLink href={row.profileUrl}>
-            Open {own ? "your" : `${row.name}'s`} public profile
-          </SafeExternalLink>
-        ) : (
-          <p className="text-sm text-text-muted">Not linked</p>
-        )}
-      </div>
-    </Drawer>
-  );
-}
-
 function LeaderboardRow({
   platform,
   row,
   pinned,
   now,
+  zone,
 }: {
   readonly platform: ProgrammingPlatform;
   readonly row: ProgrammingLeaderboardRow;
   readonly pinned: boolean;
   readonly now: Date;
+  readonly zone: "app" | "admin" | "hq";
 }) {
+  const href =
+    zone === "app"
+      ? row.profileSlug
+        ? `/app/students/${encodeURIComponent(row.profileSlug)}`
+        : null
+      : `/${zone}/students/${row.studentId}`;
   return (
     <tr
       className={
@@ -221,7 +151,17 @@ function LeaderboardRow({
     >
       <td className="px-3 py-3 tabular-nums">{row.rank === null ? "Unranked" : `#${row.rank}`}</td>
       <th scope="row" className="min-w-44 px-3 py-3 text-left">
-        <StudentDrawer platform={platform} row={row} own={row.own} />
+        {href ? (
+          <Link
+            href={href}
+            scroll={zone !== "app"}
+            className="font-medium text-accent-text underline"
+          >
+            {row.name}
+          </Link>
+        ) : (
+          <span className="font-medium">{row.name}</span>
+        )}
         {pinned ? <span className="ml-2 text-xs text-text-muted">You · pinned</span> : null}
         <p className="text-xs text-text-muted">{row.handle ?? "Not linked"}</p>
       </th>
@@ -240,16 +180,23 @@ function LeaderboardRow({
   );
 }
 
-export function LeaderboardTable({ platform, ownRow, rows, now }: LeaderboardTableProps) {
+export function LeaderboardTable({
+  platform,
+  ownRow,
+  rows,
+  now,
+  zone = "app",
+}: LeaderboardTableProps) {
   return (
-    <section className="rounded-card border border-border-subtle bg-card-bg p-4 sm:p-5">
+    <section className="min-w-0 max-w-full overflow-x-clip rounded-card border border-border-subtle bg-card-bg p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Leaderboard</h2>
       <p className="mt-1 text-sm text-text-muted">
         Competition ranking; documented secondary metrics break primary ties. Student ID keeps exact
         ties stable.
       </p>
       <div
-        className="mt-4 overflow-x-auto"
+        className="mt-4 min-w-0 max-w-full overflow-x-auto"
+        style={{ contain: "layout paint" }}
         data-testid="programming-table-scroll"
         role="region"
         aria-label="Student programming leaderboard table"
@@ -267,14 +214,17 @@ export function LeaderboardTable({ platform, ownRow, rows, now }: LeaderboardTab
             </tr>
           </thead>
           <tbody>
-            {ownRow ? <LeaderboardRow platform={platform} row={ownRow} pinned now={now} /> : null}
-            {rows.map((row) => (
+            {ownRow ? (
+              <LeaderboardRow platform={platform} row={ownRow} pinned now={now} zone={zone} />
+            ) : null}
+            {rows.map((row, index) => (
               <LeaderboardRow
-                key={row.studentId}
+                key={row.studentId || row.profileSlug || index}
                 platform={platform}
                 row={row}
                 pinned={false}
                 now={now}
+                zone={zone}
               />
             ))}
           </tbody>

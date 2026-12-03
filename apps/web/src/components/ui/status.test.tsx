@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import Link from "next/link";
 import { describe, expect, it, vi } from "vitest";
 
 import { expectNoSeriousAxeViolations } from "../../../test/axe";
@@ -107,7 +108,7 @@ describe("EmptyState, ErrorState, PermissionDenied", () => {
       <EmptyState
         title="No verified projects yet"
         description="Projects appear here after the campus team verifies them."
-        action={<a href="/app/work/new">Submit your first project</a>}
+        action={<Link href="/app/work/new">Submit your first project</Link>}
       />,
     );
     expect(screen.getByRole("region", { name: "No verified projects yet" })).toBeInTheDocument();

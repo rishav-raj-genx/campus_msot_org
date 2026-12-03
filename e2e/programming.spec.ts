@@ -165,18 +165,18 @@ test("AC-CP-01..03 programming leaderboard is scoped, stateful and responsive", 
     await expect(page).toHaveURL(/\/app\/programming\/codechef$/);
     await expect(page.getByLabel("Ranking metric")).toHaveValue("rating");
     await expect(page.getByTestId("programming-own-row")).toContainText("0 ★");
-    const studentButton = page.getByRole("button", { name: "DEMO Programming Student" });
-    await studentButton.focus();
-    await studentButton.press("Enter");
-    await expect(page.getByRole("dialog")).toHaveAccessibleName(
-      "DEMO Programming Student · CodeChef",
-    );
-    await expect(page.getByRole("link", { name: /Open your public profile/ })).toBeVisible();
-    await expect(page.getByText(/full member profile view arrives in Phase 20/)).toBeVisible();
-    const closeButton = page.getByRole("button", { name: "Close" });
+    const studentLink = page.getByRole("link", { name: "DEMO Programming Student" }).first();
+    await studentLink.focus();
+    await studentLink.press("Enter");
+    await expect(page).toHaveURL(/\/app\/students\//);
+    const modal = page.getByRole("dialog");
+    await expect(modal).toHaveAccessibleName("DEMO Programming Student");
+    await expect(modal.getByRole("link", { name: /CodeChef/ })).toBeVisible();
+    const closeButton = modal.getByRole("button", { name: "Close" });
     await closeButton.focus();
     await closeButton.press("Enter");
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(/\/app\/programming\/codechef$/);
 
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(

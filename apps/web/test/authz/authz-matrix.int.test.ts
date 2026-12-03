@@ -48,8 +48,14 @@ import {
   type AuthzFixtureId,
   type AuthzFixtureSet,
 } from "@campus-msot/core/authz/testing";
-import { getPublicCampusBySlug, getStudentById, listStudents } from "@campus-msot/core/dal";
+import {
+  getPublicCampusBySlug,
+  getStudentById,
+  listDirectory,
+  listStudents,
+} from "@campus-msot/core/dal";
 import { getPublicEventBySlug, listPublicEvents } from "@campus-msot/core/events";
+import { setSetting } from "@campus-msot/core/settings";
 import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
 import { ACADEMIC_ACTION_PROBES } from "./academic-probes";
@@ -1824,5 +1830,173 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
         .from(schema.auditLog)
         .where(eq(schema.auditLog.action, "profile.complete"));
       expect(completed.some((a) => a.entityId === stuG3.studentId)).toBe(true);
+    }));
+
+  it("student directory (20.3): cross-campus on/off scope, ?campusId= tamper, and members forbiddenKeys", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { stuG1, stuJ1 } = fixtureSet.fixtures;
+      if (!stuG1.viewer.authenticated) throw new Error("expected authenticated student");
+
+      const crossScope = await scopeFor(stuG1.viewer, "directory", "read", {
+        db: tx,
+        studentContext: true,
+      });
+      const cross = await listDirectory(crossScope, {}, tx);
+      expect(cross.rows.some((r) => r.id === stuG1.studentId)).toBe(true);
+      expect(cross.rows.some((r) => r.id === stuJ1.studentId)).toBe(true);
+      assertNoForbiddenKeys(
+        cross.rows,
+        [
+          "rollNo",
+          "roll_no",
+          "officialEmail",
+          "email",
+          "phone",
+          "userId",
+          "resumeUrl",
+          "cgpa",
+          "activeBacklogs",
+          "attendancePct",
+          "privateNote",
+          "mentorRating",
+        ],
+        "directory cross-campus",
+      );
+
+      await setSetting(tx, "directory.crossCampus", false);
+      const localScope = await scopeFor(stuG1.viewer, "directory", "read", {
+        db: tx,
+        studentContext: true,
+      });
+      const local = await listDirectory(localScope, {}, tx);
+      expect(local.rows.some((r) => r.id === stuG1.studentId)).toBe(true);
+      expect(local.rows.some((r) => r.id === stuJ1.studentId)).toBe(false);
+      await expect(
+        scopeFor(stuG1.viewer, "directory", "read", {
+          db: tx,
+          studentContext: true,
+          requestedCampusId: fixtureSet.campuses.J.id,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+    }));
+
+  it("AC-PROF-04 & AC-PROF-05 (20.4): member profile payload lacks forbiddenKeys, anonymous redirects with no payload, and pending items stay hidden", () =>
+    withAuthzRollback(async (tx) => {
+      const fixtureSet = await seedAuthzFixtures(tx);
+      const { anon, stuG1, stuJ1 } = fixtureSet.fixtures;
+      if (!stuG1.viewer.authenticated || !stuJ1.viewer.authenticated) {
+        throw new Error("Expected authenticated student fixtures");
+      }
+
+      const [g1Profile] = await tx
+        .select({ profileSlug: schema.studentProfile.profileSlug })
+        .from(schema.studentProfile)
+        .where(eq(schema.studentProfile.studentId, stuG1.studentId!));
+      const slug = g1Profile!.profileSlug;
+
+      // Seed sensitive academic + review notes + verified & pending projects on stuG1.
+      await tx
+        .insert(schema.academicProfile)
+        .values({
+          studentId: stuG1.studentId!,
+          cgpa: "9.10",
+          tenthPct: "94",
+          twelfthPct: "95",
+          activeBacklogs: 0,
+          attendancePct: "96",
+          updatedBy: fixtureSet.fixtures.sa.viewer.userId!,
+        })
+        .onConflictDoNothing();
+
+      const now = new Date();
+      const [verifiedProj, pendingProj] = await tx
+        .insert(schema.workItem)
+        .values([
+          {
+            studentId: stuG1.studentId!,
+            campusId: fixtureSet.campuses.G.id,
+            kind: "project",
+            status: "pending",
+            version: 1,
+            title: "Matrix Verified Project",
+            submittedAt: now,
+          },
+          {
+            studentId: stuG1.studentId!,
+            campusId: fixtureSet.campuses.G.id,
+            kind: "project",
+            status: "pending",
+            version: 1,
+            title: "Matrix Pending Project",
+            submittedAt: now,
+          },
+        ])
+        .returning();
+      await tx.insert(schema.project).values([
+        {
+          workItemId: verifiedProj!.id,
+          shortDesc: "Verified summary",
+          longDesc: "Verified details",
+          category: "personal",
+          role: "Owner",
+          techTags: ["Next.js"],
+          liveUrl: "https://verified.example.test",
+        },
+        {
+          workItemId: pendingProj!.id,
+          shortDesc: "Pending summary",
+          longDesc: "Should not appear",
+          category: "personal",
+          role: "Owner",
+          techTags: ["Next.js"],
+          liveUrl: "https://pending.example.test",
+        },
+      ]);
+      await tx.insert(schema.workReview).values({
+        workItemId: verifiedProj!.id,
+        itemVersion: 1,
+        reviewerUserId: fixtureSet.fixtures.caG.viewer.userId!,
+        decision: "verified",
+        mentorRating: 5,
+        privateNote: "MATRIX_PRIVATE_NOTE",
+      });
+      await tx
+        .update(schema.workItem)
+        .set({ status: "verified", verifiedAt: now })
+        .where(eq(schema.workItem.id, verifiedProj!.id));
+
+      const { getStudentMemberProfile } = await import("@campus-msot/core/dal");
+      const { loadStudentMemberProfile } = await import("@/lib/member-profile-page");
+
+      // AC-PROF-05: anonymous visitor gets redirect to /login and zero payload from DAL/route.
+      expect(evaluateZoneAccess(anon.viewer, "app", `/app/students/${slug}`)).toBe(
+        "redirect_login",
+      );
+      const anonReq = buildRequest(fixtureSet.baseURL, `/app/students/${slug}`);
+      const anonRes = proxy(anonReq);
+      expect(anonRes.status).toBe(307);
+      expect(anonRes.headers.get("location")).toContain(`/login?next=%2Fapp%2Fstudents%2F${slug}`);
+      await expect(scopeFor(anon.viewer, "directory", "read", { db: tx })).rejects.toBeDefined();
+
+      // AC-PROF-04: peer member loads profile via shared loader + DAL; forbiddenKeys absent; pending absent.
+      const row = AUTHZ_MATRIX.find((r) => r.key === "route.app.student_profile")!;
+      const loaded = await loadStudentMemberProfile(stuJ1.viewer, slug, tx);
+      expect(loaded.kind).toBe("ok");
+      if (loaded.kind !== "ok") throw new Error("Expected ok profile load");
+      expect(loaded.profile.isOwn).toBe(false);
+      expect(loaded.profile.projects.map((p) => p.title)).toEqual(["Matrix Verified Project"]);
+      assertNoForbiddenKeys(loaded.profile, row.forbiddenKeys?.members, "AC-PROF-04 peer view");
+      expect(JSON.stringify(loaded.profile)).not.toContain("Matrix Pending Project");
+      expect(JSON.stringify(loaded.profile)).not.toContain("MATRIX_PRIVATE_NOTE");
+
+      // Own profile via this route returns the members view (same projector & forbiddenKeys).
+      const ownScope = await scopeFor(stuG1.viewer, "directory", "read", {
+        db: tx,
+        studentContext: true,
+      });
+      const ownLoaded = await getStudentMemberProfile(ownScope, slug, tx);
+      expect(ownLoaded.isOwn).toBe(true);
+      assertNoForbiddenKeys(ownLoaded, row.forbiddenKeys?.members, "AC-PROF-04 own members view");
     }));
 });

@@ -1,12 +1,14 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { getDb, schema, type Executor } from "@campus-msot/db";
 
 import {
   FIELD_REGISTRY,
+  allowedKeysFor,
   ForbiddenError,
   ValidationError,
   type FieldAudienceCeiling,
+  type EntityKey,
   type FieldOverrides,
   type NonAnonymousAudience,
   type Scope,
@@ -68,6 +70,44 @@ export async function getHqFieldAudiences(
   db: Executor = getDb(),
 ): Promise<Readonly<Record<string, NonAnonymousAudience>>> {
   return getSetting(db, "privacy.fieldAudience");
+}
+
+export async function getMemberFieldOverrides(
+  studentIds: readonly string[],
+  db: Executor,
+): Promise<ReadonlyMap<string, FieldOverrides>> {
+  const [hqAudiences, rows] = await Promise.all([
+    getHqFieldAudiences(db),
+    studentIds.length > 0
+      ? db
+          .select()
+          .from(schema.fieldVisibilityOverride)
+          .where(inArray(schema.fieldVisibilityOverride.studentId, [...studentIds]))
+      : Promise.resolve([]),
+  ]);
+  const byStudent = new Map<string, Record<string, FieldAudienceCeiling>>();
+  for (const row of rows) {
+    const overrides = byStudent.get(row.studentId) ?? {};
+    overrides[row.fieldKey] = audience(row.audience);
+    byStudent.set(row.studentId, overrides);
+  }
+  return new Map(
+    studentIds.map((id) => [id, { hqAudiences, studentAudiences: byStudent.get(id) }]),
+  );
+}
+
+export function memberFieldVisible(
+  entity: EntityKey,
+  key: string,
+  hqAudiences: FieldOverrides["hqAudiences"],
+  subjectId: SQL = sql`${schema.student.id}`,
+): SQL {
+  if (!allowedKeysFor(entity, "members", { hqAudiences }).includes(key)) return sql`false`;
+  return sql`NOT EXISTS (
+    SELECT 1 FROM field_visibility_override fv
+    WHERE fv.student_id = ${subjectId} AND fv.field_key = ${`${entity}.${key}`}
+      AND fv.audience IN ('campus_admin', 'super_admin')
+  )`;
 }
 
 export async function getOwnFieldVisibility(scope: Scope, db: Executor): Promise<FieldOverrides> {

@@ -159,4 +159,6 @@ export * from "./student-management";
 export * from "./external-accounts";
 export * from "./onboarding";
 export * from "./profile-visibility";
+export * from "./directory";
+export * from "./member-profile";
 export { mapConstraintErrors, pgErrorInfo, RuleViolationError, type PgErrorInfo } from "./rules";

@@ -3,8 +3,13 @@ import { z } from "zod";
 
 import { assertCampusScope, getDb, type Executor } from "@campus-msot/db";
 
-import { ForbiddenError, type Scope } from "../authz";
+import { ForbiddenError, project, type EntityKey, type Scope } from "../authz";
 import { defineList, type SearchParamsInput } from "../list";
+import {
+  getHqFieldAudiences,
+  getMemberFieldOverrides,
+  memberFieldVisible,
+} from "./profile-visibility";
 
 export const PROGRAMMING_PLATFORMS = ["leetcode", "codeforces", "codechef"] as const;
 export type ProgrammingPlatform = (typeof PROGRAMMING_PLATFORMS)[number];
@@ -100,6 +105,7 @@ export interface LeaderboardSectionOption {
 
 export interface ProgrammingLeaderboardRow {
   readonly studentId: string;
+  readonly profileSlug: string | null;
   readonly name: string;
   readonly campusId: string;
   readonly campusName: string;
@@ -254,11 +260,56 @@ async function runLeaderboard(
     scopeConditions.push(sql`s.campus_id = ${query.filters.campusId}`);
   }
   if (query.filters.batchId) scopeConditions.push(sql`e.batch_id = ${query.filters.batchId}`);
+  const hqAudiences = scope.audience === "members" ? await getHqFieldAudiences(db) : {};
+  const guardFilter = (entity: EntityKey, key: string, predicate: SQL): SQL =>
+    scope.audience === "members"
+      ? sql`(${memberFieldVisible(entity, key, hqAudiences, sql`"studentId"`)} AND ${predicate})`
+      : predicate;
+  const visibleMetric = (key: string, column: string): SQL => {
+    const value = sql`m.${sql.identifier(column)}`;
+    return scope.audience === "members"
+      ? sql`CASE WHEN ${memberFieldVisible("coding_metrics_current", key, hqAudiences, sql`s.id`)} THEN ${value} ELSE NULL END`
+      : value;
+  };
+  const metricColumns = sql.join(
+    (
+      [
+        ["rating", "rating", "rating"],
+        ["maxRating", "max_rating", "maxRating"],
+        ["rankTitle", "rank_title", "rankTitle"],
+        ["lastContestDelta", "last_contest_delta", "lastContestDelta"],
+        ["stars", "stars", "stars"],
+        ["solvedTotal", "solved_total", "solvedTotal"],
+        ["solvedEasy", "solved_easy", "solvedEasy"],
+        ["solvedMedium", "solved_medium", "solvedMedium"],
+        ["solvedHard", "solved_hard", "solvedHard"],
+        ["contestsCount", "contests_count", "contestsCount"],
+        ["globalRank", "global_rank", "globalRank"],
+        ["streakCurrent", "streak_current", "streakCurrent"],
+        ["problemPoints", "problem_points", "problemPoints"],
+        ["asOf", "as_of", "asOf"],
+        ["problemPoints", "problem_points", "problem_points"],
+        ["solvedTotal", "solved_total", "solved_total"],
+        ["solvedHard", "solved_hard", "solved_hard"],
+        ["maxRating", "max_rating", "max_rating"],
+        ["contestsCount", "contests_count", "contests_count"],
+      ] as const
+    ).map(([key, column, alias]) => sql`${visibleMetric(key, column)} AS ${sql.identifier(alias)}`),
+    sql`, `,
+  );
   const filters: SQL[] = [];
-  if (query.filters.name) filters.push(sql`"name" ILIKE ${`%${query.filters.name}%`}`);
-  if (query.filters.section) filters.push(sql`"sectionId" = ${query.filters.section}`);
-  if (query.filters.linked === "only") filters.push(sql`"accountId" IS NOT NULL`);
-  if (query.filters.excludeStale) filters.push(sql`data_state <> 'stale'`);
+  if (query.filters.name)
+    filters.push(
+      guardFilter("student", "fullName", sql`"name" ILIKE ${`%${query.filters.name}%`}`),
+    );
+  if (query.filters.section)
+    filters.push(
+      guardFilter("enrolment", "sectionId", sql`"sectionId" = ${query.filters.section}`),
+    );
+  if (query.filters.linked === "only")
+    filters.push(guardFilter("external_account", "platform", sql`"accountId" IS NOT NULL`));
+  if (query.filters.excludeStale)
+    filters.push(guardFilter("platform_sync_state", "status", sql`data_state <> 'stale'`));
   if (query.filters.minRating !== undefined)
     filters.push(sql`rating >= ${query.filters.minRating}`);
   if (query.filters.minSolved !== undefined)
@@ -273,7 +324,7 @@ async function runLeaderboard(
   const result = await db.execute<SqlRow>(sql`
     WITH scoped AS (
       SELECT
-        s.id AS "studentId", s.full_name AS "name", s.campus_id AS "campusId",
+        s.id AS "studentId", sp.profile_slug AS "profileSlug", s.full_name AS "name", s.campus_id AS "campusId",
         c.name AS "campusName", e.batch_id AS "batchId", b.label AS "batchLabel",
         e.section_id AS "sectionId", sec.code AS "sectionLabel",
         a.id AS "accountId", a.handle, a.profile_url AS "profileUrl",
@@ -281,21 +332,14 @@ async function runLeaderboard(
              WHEN ps.external_account_id IS NULL THEN 'pending_first_sync'
              ELSE ps.status::text END AS data_state,
         ps.failure_reason AS "failureReason", ps.last_success_at AS "lastSuccessAt",
-        m.rating, m.max_rating AS "maxRating", m.rank_title AS "rankTitle",
-        m.last_contest_delta AS "lastContestDelta", m.stars, m.solved_total AS "solvedTotal",
-        m.solved_easy AS "solvedEasy", m.solved_medium AS "solvedMedium",
-        m.solved_hard AS "solvedHard", m.contests_count AS "contestsCount",
-        m.global_rank AS "globalRank", m.streak_current AS "streakCurrent",
-        m.problem_points AS "problemPoints", m.as_of AS "asOf",
-        m.problem_points AS problem_points, m.solved_total AS solved_total,
-        m.solved_hard AS solved_hard, m.max_rating AS max_rating,
-        m.contests_count AS contests_count,
+        ${metricColumns},
         count(*) OVER ()::int AS "scopeCount",
-        max(m.as_of) OVER () AS "latestAt"
+        max(${visibleMetric("asOf", "as_of")}) OVER () AS "latestAt"
       FROM student s
       JOIN enrolment e ON e.student_id = s.id
       JOIN campus c ON c.id = s.campus_id
       JOIN batch b ON b.id = e.batch_id
+      LEFT JOIN student_profile sp ON sp.student_id = s.id
       LEFT JOIN section sec ON sec.id = e.section_id
       LEFT JOIN external_account a
         ON a.student_id = s.id AND a.platform = ${platform} AND a.active = true
@@ -317,7 +361,8 @@ async function runLeaderboard(
     ), section_options AS (
       SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'label', label) ORDER BY label), '[]'::jsonb) AS sections
       FROM (SELECT DISTINCT "sectionId" AS id, "sectionLabel" AS label FROM scoped
-            WHERE "sectionId" IS NOT NULL AND "sectionLabel" IS NOT NULL) available_sections
+            WHERE "sectionId" IS NOT NULL AND "sectionLabel" IS NOT NULL
+              AND ${guardFilter("enrolment", "sectionId", guardFilter("section", "code", sql`true`))}) available_sections
     ), page_rows AS (
       SELECT * FROM filtered
       WHERE ${!options.memberPin} OR "studentId" <> ${ownStudentId ?? null}
@@ -340,38 +385,138 @@ async function runLeaderboard(
   if (options.memberPin && !ownSqlRow)
     throw new ForbiddenError("Active student enrolment is required.");
   const rows = result.rows.filter((row) => !row.own);
-  const mapRow = (row: SqlRow): ProgrammingLeaderboardRow => ({
-    studentId: row.studentId,
-    name: row.name,
-    campusId: row.campusId,
-    campusName: row.campusName,
-    batchId: row.batchId,
-    batchLabel: row.batchLabel,
-    sectionId: row.sectionId,
-    sectionLabel: row.sectionLabel,
-    accountId: row.accountId,
-    handle: row.handle,
-    profileUrl: row.profileUrl,
-    state: row.state,
-    failureReason: row.failureReason,
-    lastSuccessAt: parseTimestamp(row.lastSuccessAt),
-    rating: row.rating,
-    maxRating: row.maxRating,
-    rankTitle: row.rankTitle,
-    lastContestDelta: row.lastContestDelta,
-    stars: row.stars,
-    solvedTotal: row.solvedTotal,
-    solvedEasy: row.solvedEasy,
-    solvedMedium: row.solvedMedium,
-    solvedHard: row.solvedHard,
-    contestsCount: row.contestsCount,
-    globalRank: row.globalRank,
-    streakCurrent: row.streakCurrent,
-    problemPoints: row.problemPoints,
-    asOf: parseTimestamp(row.asOf),
-    rank: row.rank,
-    own: row.own,
-  });
+  const memberVisibility =
+    scope.audience === "members"
+      ? await getMemberFieldOverrides(
+          result.rows.map((row) => row.studentId),
+          db,
+        )
+      : null;
+  const mapRow = (row: SqlRow): ProgrammingLeaderboardRow => {
+    const raw: ProgrammingLeaderboardRow = {
+      studentId: row.studentId,
+      profileSlug: row.profileSlug ?? null,
+      name: row.name,
+      campusId: row.campusId,
+      campusName: row.campusName,
+      batchId: row.batchId,
+      batchLabel: row.batchLabel,
+      sectionId: row.sectionId,
+      sectionLabel: row.sectionLabel,
+      accountId: row.accountId,
+      handle: row.handle,
+      profileUrl: row.profileUrl,
+      state: row.state,
+      failureReason: row.failureReason,
+      lastSuccessAt: parseTimestamp(row.lastSuccessAt),
+      rating: row.rating,
+      maxRating: row.maxRating,
+      rankTitle: row.rankTitle,
+      lastContestDelta: row.lastContestDelta,
+      stars: row.stars,
+      solvedTotal: row.solvedTotal,
+      solvedEasy: row.solvedEasy,
+      solvedMedium: row.solvedMedium,
+      solvedHard: row.solvedHard,
+      contestsCount: row.contestsCount,
+      globalRank: row.globalRank,
+      streakCurrent: row.streakCurrent,
+      problemPoints: row.problemPoints,
+      asOf: parseTimestamp(row.asOf),
+      rank: row.rank,
+      own: row.own,
+    };
+    if (!memberVisibility) return raw;
+    const visibility = memberVisibility.get(row.studentId);
+    const student = project(
+      { id: raw.studentId, fullName: raw.name, campusId: raw.campusId },
+      "student",
+      "members",
+      visibility,
+    );
+    const profile = project(
+      { profileSlug: raw.profileSlug },
+      "student_profile",
+      "members",
+      visibility,
+    );
+    const campus = project({ name: raw.campusName }, "campus", "members", visibility);
+    const enrolment = project(
+      { batchId: raw.batchId, sectionId: raw.sectionId },
+      "enrolment",
+      "members",
+      visibility,
+    );
+    const batch = project({ label: raw.batchLabel }, "batch", "members", visibility);
+    const section = project({ code: raw.sectionLabel }, "section", "members", visibility);
+    const account = project(
+      { id: raw.accountId, handle: raw.handle, profileUrl: raw.profileUrl },
+      "external_account",
+      "members",
+      visibility,
+    );
+    const sync = project(
+      { status: raw.state, failureReason: raw.failureReason, lastSuccessAt: raw.lastSuccessAt },
+      "platform_sync_state",
+      "members",
+      visibility,
+    );
+    const metrics = project(
+      {
+        rating: raw.rating,
+        maxRating: raw.maxRating,
+        rankTitle: raw.rankTitle,
+        lastContestDelta: raw.lastContestDelta,
+        stars: raw.stars,
+        solvedTotal: raw.solvedTotal,
+        solvedEasy: raw.solvedEasy,
+        solvedMedium: raw.solvedMedium,
+        solvedHard: raw.solvedHard,
+        contestsCount: raw.contestsCount,
+        globalRank: raw.globalRank,
+        streakCurrent: raw.streakCurrent,
+        problemPoints: raw.problemPoints,
+        asOf: raw.asOf,
+      },
+      "coding_metrics_current",
+      "members",
+      visibility,
+    );
+    const rankMetric = query.sort.key === "contestRating" ? "rating" : query.sort.key;
+    return {
+      ...raw,
+      studentId: student.id ?? "",
+      name: student.fullName ?? "Student",
+      profileSlug: profile.profileSlug ?? null,
+      campusId: student.campusId ?? "",
+      campusName: student.campusId ? (campus.name ?? "") : "",
+      batchId: enrolment.batchId ?? "",
+      batchLabel: enrolment.batchId ? (batch.label ?? "") : "",
+      sectionId: enrolment.sectionId ?? null,
+      sectionLabel: enrolment.sectionId ? (section.code ?? null) : null,
+      accountId: account.id ?? null,
+      handle: account.handle ?? null,
+      profileUrl: account.profileUrl ?? null,
+      state: sync.status ?? "not_available",
+      failureReason: sync.failureReason ?? null,
+      lastSuccessAt: sync.lastSuccessAt ?? null,
+      rating: metrics.rating ?? null,
+      maxRating: metrics.maxRating ?? null,
+      rankTitle: metrics.rankTitle ?? null,
+      lastContestDelta: metrics.lastContestDelta ?? null,
+      stars: metrics.stars ?? null,
+      solvedTotal: metrics.solvedTotal ?? null,
+      solvedEasy: metrics.solvedEasy ?? null,
+      solvedMedium: metrics.solvedMedium ?? null,
+      solvedHard: metrics.solvedHard ?? null,
+      contestsCount: metrics.contestsCount ?? null,
+      globalRank: metrics.globalRank ?? null,
+      streakCurrent: metrics.streakCurrent ?? null,
+      problemPoints: metrics.problemPoints ?? null,
+      asOf: metrics.asOf ?? null,
+      rank: metrics[rankMetric] === undefined ? null : raw.rank,
+    };
+  };
   const metadataRow = ownSqlRow ?? rows[0];
   return {
     query,

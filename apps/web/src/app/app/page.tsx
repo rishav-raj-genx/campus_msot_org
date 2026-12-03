@@ -86,6 +86,9 @@ export default async function MemberHomePage() {
           Browse upcoming campus events, global Mirai programmes, and student clubs.
         </p>
         <div className="flex flex-wrap gap-4">
+          <Link href="/app/students" className="text-accent-text underline">
+            Browse student directory
+          </Link>
           <Link href="/app/events" className="text-accent-text underline">
             View campus &amp; global events
           </Link>

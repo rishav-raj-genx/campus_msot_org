@@ -85,11 +85,21 @@ export function OssSummary({
         </p>
       ) : null}
       {own ? (
-        <form className="mt-4" action={resyncGithubForm}>
-          <Button variant="secondary" type="submit" disabled={!data.account}>
-            Request GitHub sync
-          </Button>
-        </form>
+        <div className="mt-4 flex flex-wrap items-center gap-4">
+          <form action={resyncGithubForm}>
+            <Button variant="secondary" type="submit" disabled={!data.account}>
+              Request GitHub sync
+            </Button>
+          </form>
+          {data.account?.handle ? (
+            <Link
+              className="text-sm text-accent-text underline"
+              href={`/app/open-source/${encodeURIComponent(data.account.handle)}`}
+            >
+              View pull requests &amp; details
+            </Link>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );
@@ -105,17 +115,29 @@ export function OssLeaderboard({
   readonly ownRow: OssLeaderboardRow | undefined;
   readonly canSeeDetails: boolean;
 }) {
-  const row = (r: OssLeaderboardRow, pinned: boolean): ReactNode => (
+  const row = (r: OssLeaderboardRow, pinned: boolean, index = 0): ReactNode => (
     <tr
-      key={`${pinned ? "pinned" : "rank"}-${r.studentId}`}
+      key={`${pinned ? "pinned" : "rank"}-${r.studentId || r.profileSlug || index}`}
       className="border-t border-border-subtle"
     >
       <td className="px-3 py-3 tabular-nums">{r.rank ?? "—"}</td>
       <th scope="row" className="min-w-40 px-3 py-3 text-left font-medium">
-        {(r.own || canSeeDetails) && r.handle ? (
+        {canSeeDetails ? (
+          r.handle ? (
+            <Link
+              className="text-accent-text underline"
+              href={`${basePath}/${encodeURIComponent(r.handle)}`}
+            >
+              {r.name}
+            </Link>
+          ) : (
+            r.name
+          )
+        ) : r.profileSlug ? (
           <Link
             className="text-accent-text underline"
-            href={`${basePath}/${encodeURIComponent(r.handle)}`}
+            href={`/app/students/${encodeURIComponent(r.profileSlug)}`}
+            scroll={false}
           >
             {r.name}
           </Link>
@@ -141,7 +163,7 @@ export function OssLeaderboard({
         Competition ranking. Equal scores share a rank; student ID keeps ties stable. — means no
         successful sync.
       </p>
-      <div className="overflow-x-auto">
+      <div className="min-w-0 max-w-full overflow-x-auto" style={{ contain: "layout paint" }}>
         <table className="w-full text-sm">
           <caption className="sr-only">Qualifying public PR leaderboard</caption>
           <thead>
@@ -164,7 +186,7 @@ export function OssLeaderboard({
           </thead>
           <tbody>
             {ownRow ? row(ownRow, true) : null}
-            {rows.map((r) => row(r, false))}
+            {rows.map((r, index) => row(r, false, index))}
           </tbody>
         </table>
       </div>

@@ -7,6 +7,7 @@ import { CodeforcesCard } from "@/components/profile/codeforces-card";
 import { ManualStatsCard } from "@/components/profile/manual-stats-card";
 import { MemberPreviewCard } from "@/components/profile/member-preview-card";
 import { ProfileEditor } from "@/components/profile/profile-editor";
+import { ProfileSlugCard } from "@/components/profile/profile-slug-card";
 import { Notice } from "@/components/ui/notice";
 import { loadProfilePage } from "@/lib/profile-page";
 import { checkMemberZoneAccess } from "@/lib/zone-guards";
@@ -22,6 +23,7 @@ interface ProfilePageProps {
     resume?: string;
     resync?: string;
     manualStats?: string;
+    slug?: string;
   }>;
 }
 
@@ -52,8 +54,13 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         <Notice>Codeforces sync requested. Refresh this page shortly for updated stats.</Notice>
       ) : null}
       {params.manualStats === "1" ? <Notice>Platform stats submitted for review.</Notice> : null}
+      {params.slug === "1" ? <Notice>Shareable profile link regenerated.</Notice> : null}
       <CodeforcesCard data={codeforces} />
       <ManualStatsCard accounts={manualStats} />
+      <ProfileSlugCard
+        profileSlug={snapshot.profile.profileSlug}
+        regeneratedAt={snapshot.profile.profileSlugRegeneratedAt}
+      />
       <ProfileEditor snapshot={snapshot} />
       {academic && <AcademicRecord record={academic} own />}
       <section id="member-preview" aria-labelledby="preview-heading" className="scroll-mt-6">

@@ -9,8 +9,13 @@ import {
   type OssPolicyRules,
 } from "@campus-msot/db";
 
-import { ForbiddenError, NotFoundError, type Scope } from "../authz";
+import { ForbiddenError, NotFoundError, project, type EntityKey, type Scope } from "../authz";
 import { assertValidScope } from "../dal/index";
+import {
+  getHqFieldAudiences,
+  getMemberFieldOverrides,
+  memberFieldVisible,
+} from "../dal/profile-visibility";
 import { enqueueStudentRecompute } from "../scoring/recompute";
 import {
   classifyPr,
@@ -199,6 +204,7 @@ export const ossFilterSchema = z.strictObject(ossFilters);
 export type OssFilters = z.output<typeof ossFilterSchema>;
 export interface OssLeaderboardRow {
   readonly studentId: string;
+  readonly profileSlug: string | null;
   readonly name: string;
   readonly handle: string;
   readonly campusId: string;
@@ -228,10 +234,20 @@ export async function listOssLeaderboard(
     throw new ForbiddenError();
   if (filters.batchId && scope.batchIds && !scope.batchIds.includes(filters.batchId))
     throw new ForbiddenError();
+  const hqAudiences = scope.audience === "members" ? await getHqFieldAudiences(db) : {};
+  const visibleFilter = (entity: EntityKey, key: string) =>
+    scope.audience === "members" ? memberFieldVisible(entity, key, hqAudiences) : sql`true`;
   const rows = await db
-    .select({ student, enrolment, account: externalAccount, metrics })
+    .select({
+      student,
+      enrolment,
+      account: externalAccount,
+      metrics,
+      profileSlug: schema.studentProfile.profileSlug,
+    })
     .from(student)
     .innerJoin(enrolment, and(eq(enrolment.studentId, student.id), eq(enrolment.isActive, true)))
+    .leftJoin(schema.studentProfile, eq(schema.studentProfile.studentId, student.id))
     .leftJoin(
       externalAccount,
       and(
@@ -246,9 +262,18 @@ export async function listOssLeaderboard(
         eq(student.status, "active"),
         campusCondition(student.campusId, scope.campusIds),
         scope.batchIds ? inArray(enrolment.batchId, [...scope.batchIds]) : undefined,
-        filters.campusId ? eq(student.campusId, filters.campusId) : undefined,
-        filters.batchId ? eq(enrolment.batchId, filters.batchId) : undefined,
-        filters.sectionId ? eq(enrolment.sectionId, filters.sectionId) : undefined,
+        filters.campusId
+          ? and(visibleFilter("student", "campusId"), eq(student.campusId, filters.campusId))
+          : undefined,
+        filters.batchId
+          ? and(visibleFilter("enrolment", "batchId"), eq(enrolment.batchId, filters.batchId))
+          : undefined,
+        filters.sectionId
+          ? and(visibleFilter("enrolment", "sectionId"), eq(enrolment.sectionId, filters.sectionId))
+          : undefined,
+        filters.hasMerged ? visibleFilter("oss_metrics_current", "merged") : undefined,
+        filters.organisation ? visibleFilter("gh_owner", "login") : undefined,
+        filters.repository ? visibleFilter("gh_repository", "fullName") : undefined,
         filters.hasMerged === "true"
           ? sql`${metrics.merged} > 0`
           : filters.hasMerged === "false"
@@ -260,26 +285,45 @@ export async function listOssLeaderboard(
       ),
     );
   const metric = filters.metric ?? "merged";
+  const memberVisibility =
+    scope.audience === "members"
+      ? await getMemberFieldOverrides(
+          rows.map((row) => row.student.id),
+          db,
+        )
+      : null;
   const result = rows
-    .map(({ student: s, enrolment: e, account: a, metrics: m }): OssLeaderboardRow => ({
-      studentId: s.id,
-      name: s.fullName,
-      handle: a?.handle ?? "",
-      campusId: s.campusId,
-      batchId: e.batchId,
-      sectionId: e.sectionId,
-      ownershipVerified: a?.ownershipVerifiedAt != null,
-      total: m?.totalQualifying ?? null,
-      open: m?.open ?? null,
-      merged: m?.merged ?? null,
-      closed: m?.closedUnmerged ?? null,
-      reposCount: m?.reposCount ?? null,
-      orgsCount: m?.orgsCount ?? null,
-      lastPrAt: m?.lastPrAt ?? null,
-      asOf: m?.asOf ?? null,
-      rank: null,
-      own: s.id === scope.ownStudentId,
-    }))
+    .map(({ student: s, enrolment: e, account: a, metrics: m, profileSlug }): OssLeaderboardRow => {
+      const visibility = memberVisibility?.get(s.id);
+      const ps = memberVisibility ? project(s, "student", "members", visibility) : s;
+      const pe = memberVisibility ? project(e, "enrolment", "members", visibility) : e;
+      const pa = memberVisibility && a ? project(a, "external_account", "members", visibility) : a;
+      const pm =
+        memberVisibility && m ? project(m, "oss_metrics_current", "members", visibility) : m;
+      const pp = memberVisibility
+        ? project({ profileSlug }, "student_profile", "members", visibility)
+        : { profileSlug };
+      return {
+        studentId: ps.id ?? "",
+        profileSlug: pp.profileSlug ?? null,
+        name: ps.fullName ?? "Student",
+        handle: pa?.handle ?? "",
+        campusId: ps.campusId ?? "",
+        batchId: pe.batchId ?? "",
+        sectionId: pe.sectionId ?? null,
+        ownershipVerified: pa?.ownershipVerifiedAt != null,
+        total: pm?.totalQualifying ?? null,
+        open: pm?.open ?? null,
+        merged: pm?.merged ?? null,
+        closed: pm?.closedUnmerged ?? null,
+        reposCount: pm?.reposCount ?? null,
+        orgsCount: pm?.orgsCount ?? null,
+        lastPrAt: pm?.lastPrAt ?? null,
+        asOf: pm?.asOf ?? null,
+        rank: null,
+        own: s.id === scope.ownStudentId,
+      };
+    })
     .sort(
       (a, b) => (b[metric] ?? -1) - (a[metric] ?? -1) || a.studentId.localeCompare(b.studentId),
     );

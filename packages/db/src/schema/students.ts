@@ -53,6 +53,7 @@ export const student = pgTable(
     unique("student_official_email_key").on(t.officialEmail),
     unique("student_user_id_key").on(t.userId),
     index("student_campus_status_idx").on(t.campusId, t.status),
+    index("student_full_name_trgm_idx").using("gin", sql`${t.fullName} gin_trgm_ops`),
     check("student_roll_no_length_check", sql`char_length(${t.rollNo}) BETWEEN 1 AND 40`),
     check("student_full_name_length_check", sql`char_length(${t.fullName}) BETWEEN 1 AND 200`),
     check(
@@ -122,10 +123,20 @@ export const studentProfile = pgTable(
       .notNull()
       .default([]),
     shareResumeWithMembers: boolean("share_resume_with_members").notNull().default(false),
+    profileSlug: text("profile_slug")
+      .notNull()
+      .default(sql`''`),
+    profileSlugRegeneratedAt: timestamptz("profile_slug_regenerated_at"),
     profileCompletedAt: timestamptz("profile_completed_at"),
     ...timestamps(),
   },
   (t) => [
+    unique("student_profile_profile_slug_key").on(t.profileSlug),
+    index("student_profile_skills_gin_idx").using("gin", t.skills),
+    check(
+      "student_profile_profile_slug_check",
+      sql`${t.profileSlug} ~ '^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{4}$' AND char_length(${t.profileSlug}) BETWEEN 6 AND 100`,
+    ),
     check(
       "student_profile_bio_length_check",
       sql`char_length(${t.bio}) <= ${sql.raw(String(PROFILE_LIMITS.bioMaxChars))}`,

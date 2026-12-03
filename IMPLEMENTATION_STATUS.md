@@ -2,9 +2,9 @@
 
 |                    |                                             |
 | ------------------ | ------------------------------------------- |
-| **Overall status** | **Phases 1–19 PASS.**                       |
-| **Last updated**   | 2026-12-03 (Phase 19 final audit)           |
-| **How to proceed** | Start Phase 20 Prompt 20.1 in a fresh chat. |
+| **Overall status** | **Phases 1–20 PASS.**                       |
+| **Last updated**   | 2026-12-03 (Phase 20 final audit)           |
+| **How to proceed** | Start Phase 21 Prompt 21.1 in a fresh chat. |
 
 ## Phase list
 
@@ -29,7 +29,7 @@
 | 17  | Student dashboard and quarterly snapshots                  | **PASS**    | M    |
 | 18  | Opportunities (manual)                                     | **PASS**    | M    |
 | 19  | Events, clubs, public events page and landing cards        | **PASS**    | S–M  |
-| 20  | Student directory and profile view                         | NOT STARTED | M    |
+| 20  | Student directory and profile view                         | **PASS**    | M    |
 | 21  | Campus Admin overview, follow-up, team and activity        | NOT STARTED | M    |
 | 22  | HQ overview, cross-campus comparison and reports           | NOT STARTED | M    |
 | 23  | PDF exports and export completion                          | NOT STARTED | M    |
@@ -43,6 +43,18 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 20: Student directory and profile view (PASS, 2026-12-03)
+
+**Prompt 20.5 final audit: P20-AC-1…5 met.** Prompts 20.2–20.4 were independently verified against plan.md §4.5 and §11.3. HQ field privacy uses the full registry, hard maximum, fresh-auth server validation and `settings.update` audits. Migration 0036 backfills unique name-derived profile slugs, creates search indexes and assigns slugs to new profiles; student regeneration is audited and limited to once. The active-student directory supports scoped cross-campus browsing, trigram name/skill search, all specified filters, 24-card pagination, loading/empty/error states and the mobile FilterDrawer. Full profile and intercepted modal share the same authorized members projector, including for one's own profile route; only verified work and permitted resume links appear. Programming/OSS member rows now open the profile instead of the temporary drawer.
+
+The audit repaired directory metadata/filter leaks, per-student hidden-field search matches, raw identifier fallbacks, and unprojected leaderboard fields. Hidden programming metrics are excluded before rank/filter calculation. Table containment, viewport-unit dialog positioning, a non-scrolling modal header and scroll-preserving navigation/focus repair the 390 px close-control failure. The modal dismissal slot is registered in the route manifest/matrix. Browser fixtures now establish/restore privacy settings and remove their readiness scores before deleting synthetic students. Serialized payload tests exclude private student data and pending work.
+
+CHECKS passed formatting, lint, strict typecheck, **118 files / 1,229 tests** and web/worker builds. Final AUTHZ passed **17/17**. Full desktop/mobile/production E2E passed **146 with two established gallery skips in 11.7 minutes**, with no failing or flaky tests. All new Phase 20 cases passed on both viewports. Concurrent external testing required a temporary source-matched checkout with independent local Postgres/Mailpit services; all 53 changed source files matched by SHA-256, and the temporary services/checkout were removed after validation. The primary development database was guarded-reset, migrated, DEMO-seeded and bootstrapped for a clean handoff. No commit, push, deployment, new dependency or non-local database operation was performed.
+
+**OQ-04 and OQ-12 remain open for HQ sign-off.** Keep the specified `directory.crossCampus = true` default. Disabling it restricts directory/profile access to the viewer's campus; leaderboard scope remains cohort by default. The requested student self-only skill narrowing uses the registry's Super Admin ceiling while retaining owner self visibility and HQ's global authority. Streaming not-found pages can retain HTTP 200; tests require not-found UI, noindex and no peer data, while the DAL throws `NotFoundError`.
+
+Recovery: retain additive slug columns, constraints, trigger, helper functions, indexes and audits on application rollback; use reviewed forward migrations. No later-phase or deferred features were added. Full acceptance and repair evidence: [Prompt 20.5 report](docs/reports/phase-20-prompt-20.5.md). Final scope, TODO/debug, secret and whitespace scans passed across the 56 intended changed/untracked files; HEAD remains `520f11d` and nothing is staged. Phase 21 is READY for its fresh-chat Prompt 21.1 prerequisite verification.
 
 ### Phase 19: Events, clubs, public events page and landing cards (PASS, 2026-12-03)
 

@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { expectNoSeriousAxeViolations } from "../../../test/axe";
@@ -16,6 +15,7 @@ function row(
 ): ProgrammingLeaderboardRow {
   return {
     studentId: id,
+    profileSlug: `demo-student-${id}`,
     name: `DEMO Student ${id}`,
     campusId: "00000000-0000-4000-8000-000000000001",
     campusName: "Ghaziabad",
@@ -85,12 +85,12 @@ describe("Programming leaderboard table", () => {
     await expectNoSeriousAxeViolations(container);
   });
 
-  it("opens a keyboard-accessible temporary stats drawer instead of a dead profile link", async () => {
-    const user = userEvent.setup();
-    const own = row("own-drawer", "manual_verified", {
+  it("links member rows to /app/students/[slug] and admin/hq rows to student detail", () => {
+    const own = row("own-modal", "manual_verified", {
       own: true,
-      handle: "demo-drawer",
-      profileUrl: "https://leetcode.com/u/demo-drawer/",
+      profileSlug: "demo-student-own-modal",
+      handle: "demo-modal",
+      profileUrl: "https://leetcode.com/u/demo-modal/",
       solvedTotal: 12,
       solvedEasy: 7,
       solvedMedium: 4,
@@ -98,15 +98,19 @@ describe("Programming leaderboard table", () => {
       problemPoints: 18,
       rank: 2,
     });
-    render(<LeaderboardTable platform="leetcode" ownRow={own} rows={[]} now={now} />);
-    await user.click(screen.getByRole("button", { name: "DEMO Student own-drawer" }));
-    expect(await screen.findByRole("dialog")).toHaveAccessibleName(
-      "DEMO Student own-drawer · LeetCode",
+    const { rerender } = render(
+      <LeaderboardTable platform="leetcode" ownRow={own} rows={[]} now={now} />,
     );
-    expect(screen.getByText(/The full member profile view arrives in Phase 20\./)).toBeVisible();
-    expect(screen.getByRole("link", { name: /Open your public profile/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "DEMO Student own-modal" })).toHaveAttribute(
       "href",
-      "https://leetcode.com/u/demo-drawer/",
+      "/app/students/demo-student-own-modal",
+    );
+    expect(screen.queryByText(/arrives in Phase 20/)).toBeNull();
+
+    rerender(<LeaderboardTable platform="leetcode" rows={[own]} now={now} zone="admin" />);
+    expect(screen.getByRole("link", { name: "DEMO Student own-modal" })).toHaveAttribute(
+      "href",
+      "/admin/students/own-modal",
     );
   });
 });

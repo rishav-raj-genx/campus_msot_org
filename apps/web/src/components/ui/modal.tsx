@@ -47,11 +47,14 @@ function Header({
   );
 }
 
-function CloseButton() {
+function CloseButton({ className }: { readonly className?: string }) {
   return (
     <Dialog.Close
       aria-label="Close"
-      className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-control text-text-muted hover:bg-surface-sunken hover:text-foreground"
+      className={cn(
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-surface-sunken hover:text-foreground",
+        className ?? "absolute top-3 right-3",
+      )}
     >
       <XIcon />
     </Dialog.Close>
@@ -64,6 +67,7 @@ const MODAL_SIZES = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl" } as const
 
 export interface ModalProps extends DialogBaseProps {
   size?: keyof typeof MODAL_SIZES;
+  onOpenAutoFocus?: (event: Event) => void;
 }
 
 export function Modal({
@@ -78,6 +82,7 @@ export function Modal({
   footer,
   size = "md",
   className,
+  onOpenAutoFocus,
 }: ModalProps) {
   return (
     <Dialog.Root open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
@@ -85,18 +90,25 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className={overlayClasses} />
         <Dialog.Content
+          onOpenAutoFocus={onOpenAutoFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto",
+            "fixed top-[50dvh] left-[50vw] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden",
             "rounded-card border border-border-subtle bg-surface-raised p-5 text-foreground shadow-overlay",
             MODAL_SIZES[size],
             className,
           )}
         >
-          <Header title={title} hideTitle={hideTitle} description={description} />
-          {children}
-          {footer ? <div className="flex flex-wrap justify-end gap-2">{footer}</div> : null}
-          <CloseButton />
+          <div className="flex shrink-0 items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <Header title={title} hideTitle={hideTitle} description={description} />
+            </div>
+            <CloseButton className="static" />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+          {footer ? (
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">{footer}</div>
+          ) : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

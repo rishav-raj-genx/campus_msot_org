@@ -280,7 +280,7 @@ export function RankingsPageContent({ data }: { readonly data: RankingsPageData 
         </button>
       </form>
 
-      <LeaderboardTable platform={platform} rows={data.rows} now={now} />
+      <LeaderboardTable platform={platform} rows={data.rows} now={now} zone={zone} />
 
       <nav aria-label="Ranking pages" className="flex items-center justify-between gap-3">
         {query.page > 1 ? (

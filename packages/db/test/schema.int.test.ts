@@ -622,14 +622,41 @@ describe("P2-AC-2 student_profile and field_visibility_override", () => {
       });
     }));
 
-  it("one profile per student (PK student_id)", () =>
+  it("one profile per student (PK student_id) and unique auto-generated profile_slug", () =>
     withRollback(async (db) => {
-      const s = await makeStudent(db, (await makeCampus(db)).id);
-      await db.insert(studentProfile).values({ studentId: s.id });
+      const campusRow = await makeCampus(db);
+      const s = await makeStudent(db, campusRow.id, {
+        fullName: "Aarav Sharma",
+        rollNo: "R-SECRET-01",
+        officialEmail: "secret01@students.mirai.test",
+      });
+      const [inserted] = await db
+        .insert(studentProfile)
+        .values({ studentId: s.id })
+        .returning({ profileSlug: studentProfile.profileSlug });
+      expect(inserted!.profileSlug).toMatch(/^aarav-sharma-[a-z0-9]{4}$/);
+      expect(inserted!.profileSlug).not.toContain("secret");
+
       await expectPgError(db, (sp) => sp.insert(studentProfile).values({ studentId: s.id }), {
         code: UNIQUE,
         constraint: "student_profile_pkey",
       });
+
+      const s2 = await makeStudent(db, campusRow.id, { fullName: "Aarav Sharma" });
+      await expectPgError(
+        db,
+        (sp) =>
+          sp
+            .insert(studentProfile)
+            .values({ studentId: s2.id, profileSlug: inserted!.profileSlug }),
+        { code: UNIQUE, constraint: "student_profile_profile_slug_key" },
+      );
+
+      await expectPgError(
+        db,
+        (sp) => sp.insert(studentProfile).values({ studentId: s2.id, profileSlug: "BAD SLUG" }),
+        { code: CHECK, constraint: "student_profile_profile_slug_check" },
+      );
     }));
 
   it("field_visibility_override: one row per (student, field); audience enum enforced", () =>

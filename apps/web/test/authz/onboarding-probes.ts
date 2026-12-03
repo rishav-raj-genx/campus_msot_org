@@ -9,7 +9,7 @@ import {
   saveOnboardingOptionalAction,
   saveOnboardingRequiredAction,
 } from "@/lib/onboarding-actions";
-import { saveProfileAction } from "@/lib/profile-actions";
+import { regenerateProfileSlugAction, saveProfileAction } from "@/lib/profile-actions";
 
 let seq = 0;
 const next = () => ++seq;
@@ -32,6 +32,7 @@ export const ONBOARDING_ACTION_PROBES: Readonly<Record<string, Probe>> = {
       probeDeps(ctx),
     );
   },
+  "profile.regenerate_slug": (ctx) => regenerateProfileSlugAction({}, probeDeps(ctx)),
   "onboarding.save_required": (ctx) => {
     const n = next();
     return saveOnboardingRequiredAction(

@@ -1,5 +1,8 @@
 "use server";
 
+import { redirect } from "next/navigation";
+import { z } from "zod";
+
 import {
   can,
   ForbiddenError,
@@ -8,7 +11,13 @@ import {
   type Scope,
   type Viewer,
 } from "@campus-msot/core/authz";
-import { saveOwnProfile, type OnboardingSaveResult } from "@campus-msot/core/dal";
+import {
+  regenerateOwnProfileSlug,
+  RuleViolationError,
+  saveOwnProfile,
+  type OnboardingSaveResult,
+  type SlugRegenerateResult,
+} from "@campus-msot/core/dal";
 import { editProfileSchema } from "@campus-msot/core/profiles";
 
 import type { FieldErrors, FormState } from "@/lib/form-state";
@@ -75,4 +84,45 @@ export async function saveProfileFormAction(
       return { message: result.message, fieldErrors };
     },
   });
+}
+
+const emptySchema = z.object({});
+
+export const regenerateProfileSlugAction = webAction<
+  typeof emptySchema,
+  ProfilePolicy,
+  SlugRegenerateResult
+>(
+  {
+    key: "profile.regenerate_slug",
+    module: "profile",
+    policy: (viewer: Viewer, _input: unknown, ctx: PolicyEvalContext) =>
+      ownProfilePolicy(viewer, ctx),
+    audit: {
+      action: "profile.update",
+      entityType: "student",
+      entityId: ({ result }) => result.studentId,
+      campusId: ({ result }) => result.campusId,
+      before: ({ result }) => ({ profileSlug: result.beforeSlug }),
+      after: ({ result }) => ({ profileSlug: result.afterSlug }),
+      meta: () => ({ source: "regenerate_slug" }),
+    },
+  },
+  emptySchema,
+  ({ tx, policy }) => regenerateOwnProfileSlug(policy.scope, tx),
+);
+
+export async function regenerateProfileSlugFormAction(
+  _prev: FormState,
+  _formData: FormData,
+): Promise<FormState> {
+  try {
+    await regenerateProfileSlugAction({});
+  } catch (error) {
+    if (error instanceof RuleViolationError || error instanceof ForbiddenError) {
+      return { status: "error", message: error.message, fieldErrors: {}, values: {} };
+    }
+    throw error;
+  }
+  redirect("/app/me/profile?slug=1");
 }

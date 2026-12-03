@@ -357,6 +357,15 @@ export const FIELD_REGISTRY: Readonly<Record<EntityKey, readonly FieldDefinition
       false,
       true,
     ),
+    field("student_profile", "profileSlug", "members", "members", false, true),
+    field(
+      "student_profile",
+      "profileSlugRegeneratedAt",
+      "campus_admin_staff",
+      "super_admin",
+      false,
+      true,
+    ),
     field(
       "student_profile",
       "profileCompletedAt",

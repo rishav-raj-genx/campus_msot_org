@@ -25,6 +25,7 @@ import {
   type Scope,
 } from "../authz";
 import {
+  generateProfileSlug,
   normalizePhone,
   normalizePlatformHandle,
   normalizeProfileLink,
@@ -106,6 +107,8 @@ export interface OwnProfileSnapshot {
     readonly resumeUrl: string | null;
     readonly portfolioUrl: string | null;
     readonly shareResumeWithMembers: boolean;
+    readonly profileSlug: string | null;
+    readonly profileSlugRegeneratedAt: Date | null;
     readonly profileCompletedAt: Date | null;
   };
   readonly handles: readonly StudentHandleView[];
@@ -185,6 +188,8 @@ export async function getOwnProfileSnapshot(
       shareResumeWithMembers: resumeAudience
         ? resumeAudience === "members"
         : (profileRow?.shareResumeWithMembers ?? false),
+      profileSlug: profileRow?.profileSlug ?? null,
+      profileSlugRegeneratedAt: profileRow?.profileSlugRegeneratedAt ?? null,
       profileCompletedAt: profileRow?.profileCompletedAt ?? null,
     },
     handles,
@@ -723,5 +728,84 @@ export async function saveOwnProfile(
     campusId: handles.campusId,
     changed: [...Object.keys(values), "handles", "phone", "fieldVisibility"],
     resumeWarning: required.resumeWarning,
+  };
+}
+
+export interface SlugRegenerateResult {
+  readonly studentId: string;
+  readonly campusId: string;
+  readonly beforeSlug: string;
+  readonly afterSlug: string;
+  readonly regeneratedAt: Date;
+}
+
+/**
+ * Regenerate the student's unique profile slug once (`student_profile.profile_slug`).
+ * Never derives the slug from roll number or email; locks the profile row to prevent races.
+ */
+export async function regenerateOwnProfileSlug(
+  scope: Scope,
+  tx: Executor,
+): Promise<SlugRegenerateResult> {
+  const studentId = ownStudentId(scope);
+  const [stu] = await tx
+    .select({ id: student.id, campusId: student.campusId, fullName: student.fullName })
+    .from(student)
+    .where(eq(student.id, studentId))
+    .limit(1);
+  if (!stu) throw new NotFoundError("Student not found.");
+
+  const [profile] = await tx
+    .select({
+      studentId: studentProfile.studentId,
+      profileSlug: studentProfile.profileSlug,
+      profileSlugRegeneratedAt: studentProfile.profileSlugRegeneratedAt,
+    })
+    .from(studentProfile)
+    .where(eq(studentProfile.studentId, studentId))
+    .for("update")
+    .limit(1);
+
+  if (!profile) {
+    throw new NotFoundError("Complete your profile first before regenerating your profile link.");
+  }
+  if (profile.profileSlugRegeneratedAt !== null) {
+    throw new RuleViolationError(
+      "You have already regenerated your profile link once.",
+      "profileSlug",
+      "slug_already_regenerated",
+    );
+  }
+
+  let candidate = "";
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const next = generateProfileSlug(stu.fullName);
+    if (next === profile.profileSlug) continue;
+    const [existing] = await tx
+      .select({ studentId: studentProfile.studentId })
+      .from(studentProfile)
+      .where(eq(studentProfile.profileSlug, next))
+      .limit(1);
+    if (!existing) {
+      candidate = next;
+      break;
+    }
+  }
+  if (!candidate) {
+    throw new Error("Could not allocate a unique profile slug.");
+  }
+
+  const regeneratedAt = new Date();
+  await tx
+    .update(studentProfile)
+    .set({ profileSlug: candidate, profileSlugRegeneratedAt: regeneratedAt })
+    .where(eq(studentProfile.studentId, studentId));
+
+  return {
+    studentId,
+    campusId: stu.campusId,
+    beforeSlug: profile.profileSlug,
+    afterSlug: candidate,
+    regeneratedAt,
   };
 }

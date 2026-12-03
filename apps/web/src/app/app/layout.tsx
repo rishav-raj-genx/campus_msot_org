@@ -11,7 +11,10 @@ import { buttonClasses } from "@/components/ui/button";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { checkMemberIdentity, getRequestPathname } from "@/lib/zone-guards";
 
-export default async function MemberZoneLayout({ children }: Readonly<{ children: ReactNode }>) {
+export default async function MemberZoneLayout({
+  children,
+  modal,
+}: Readonly<{ children: ReactNode; modal: ReactNode }>) {
   const access = await checkMemberIdentity(await getRequestPathname("/app"));
 
   if (!access.allowed) {
@@ -37,6 +40,7 @@ export default async function MemberZoneLayout({ children }: Readonly<{ children
   return (
     <MemberShellLayout viewerEmail={access.data.viewer.email} unreadNotifications={unread}>
       {children}
+      {modal}
     </MemberShellLayout>
   );
 }
