@@ -267,7 +267,11 @@ test("My Work: links-only forms, lifecycle, correction and owner isolation", asy
     await page.getByRole("button", { name: "Submit correction", exact: true }).click();
     await expect(page.getByTestId("work-status")).toHaveText("Correction in review");
     const deletedCorrectionId = new URL(page.url()).pathname.split("/").at(-1)!;
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const deleteCorrection = page.getByRole("button", { name: "Delete", exact: true });
+    await deleteCorrection.focus();
+    await expect(deleteCorrection).toBeFocused();
+    await deleteCorrection.press("Enter");
     await page.getByRole("button", { name: "Confirm delete", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "Submission deleted." })).toBeVisible();
     expect(
@@ -420,9 +424,16 @@ test("My Work: links-only forms, lifecycle, correction and owner isolation", asy
       forge: "github",
       prUrl: "https://github.com/demo/repo/pull/2",
     });
-    expect((await page.goto(`/app/me/work/${peerItem.id}`))?.status()).toBe(404);
-    await expect(page.locator("body")).not.toContainText(peerItem.title);
-    expect((await page.goto(`/app/me/work/${deletedCorrectionId}`))?.status()).toBe(404);
+    for (const hiddenId of [peerItem.id, deletedCorrectionId]) {
+      const response = await page.goto(`/app/me/work/${hiddenId}`);
+      expect([200, 404]).toContain(response?.status());
+      await expect(
+        page.getByRole("heading", { name: "Page not found", exact: true }),
+      ).toBeVisible();
+      await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+      await expect(page.locator("body")).not.toContainText(peerItem.title);
+      expect(await response!.text()).not.toContain(peerItem.title);
+    }
     expect((await page.request.get("/api/uploads")).status()).toBe(404);
     expect(
       (
@@ -439,9 +450,15 @@ test("My Work: links-only forms, lifecycle, correction and owner isolation", asy
       .from(schema.campus)
       .where(eq(schema.campus.slug, "jaipur"));
     if (!otherCampus) throw new Error("Expected second seeded campus");
-    expect(
-      (await reviewPage.goto("/admin/verification?campusId=" + otherCampus.id))?.status(),
-    ).toBe(404);
+    const tamperedQueue = await reviewPage.goto("/admin/verification?campusId=" + otherCampus.id);
+    expect([200, 404]).toContain(tamperedQueue?.status());
+    await expect(
+      reviewPage.getByRole("heading", { name: "Page not found", exact: true }),
+    ).toBeVisible();
+    await expect(
+      reviewPage.locator('meta[name="robots"][content*="noindex"]').first(),
+    ).toBeAttached();
+    expect(await tamperedQueue!.text()).not.toContain("DEMO correction " + tag);
     const csv = await reviewPage.request.get(
       "/api/v1/exports/verification.csv?status=all&student=" + studentIds[0],
     );

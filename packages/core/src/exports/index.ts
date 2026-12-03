@@ -34,3 +34,4 @@ export { SNAPSHOT_EXPORT } from "./snapshot";
 export { READINESS_EXPORT } from "./readiness";
 export { OPPORTUNITIES_EXPORT } from "./opportunities";
 export { EVENTS_EXPORT } from "./events";
+export { FOLLOWUP_EXPORT, AUDIT_EXPORT } from "./operations";

@@ -235,6 +235,7 @@ export const EVENT_LIST_FILTERS = {
   scope: z.enum(["global", "campus"]),
   campusId: z.uuid(),
   keyword: z.string().trim().min(1).max(160),
+  upcoming: z.stringbool(),
 };
 
 export const EVENT_LIST = defineList({
@@ -259,6 +260,7 @@ export async function listAdminEventRows(
   }
   const t = schema.event;
   const where = and(
+    query.filters.upcoming ? sql`${t.startsAt} >= now()` : undefined,
     campusId ? eq(t.campusId, campusId) : undefined,
     !campusId && query.filters.campusId ? eq(t.campusId, query.filters.campusId) : undefined,
     !campusId && query.filters.scope === "global" ? isNull(t.campusId) : undefined,

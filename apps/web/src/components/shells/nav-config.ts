@@ -109,7 +109,21 @@ export const ADMIN_NAV: readonly NavItem[] = [
     status: "live",
     deliveredBy: "Phase 12",
   },
-  { id: "overview", label: "Overview", href: "/admin", status: "planned", deliveredBy: "Phase 21" },
+  { id: "overview", label: "Overview", href: "/admin", status: "live", deliveredBy: "Phase 21" },
+  {
+    id: "followup",
+    label: "Follow-up",
+    href: "/admin/followup",
+    status: "live",
+    deliveredBy: "Phase 21",
+  },
+  {
+    id: "activity",
+    label: "Activity",
+    href: "/admin/activity",
+    status: "live",
+    deliveredBy: "Phase 21",
+  },
   {
     id: "students",
     label: "Students",
@@ -152,7 +166,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
     status: "live",
     deliveredBy: "Phase 19",
   },
-  { id: "team", label: "Team", href: "/admin/team", status: "planned", deliveredBy: "Phase 21" },
+  { id: "team", label: "Team", href: "/admin/team", status: "live", deliveredBy: "Phase 21" },
 ];
 
 export const HQ_NAV: readonly NavItem[] = [
@@ -273,7 +287,7 @@ export const HQ_NAV: readonly NavItem[] = [
     id: "audit",
     label: "Audit log",
     href: "/hq/audit",
-    status: "planned",
+    status: "live",
     deliveredBy: "Phase 21",
   },
 ];

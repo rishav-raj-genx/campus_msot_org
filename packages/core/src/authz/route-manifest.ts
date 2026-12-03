@@ -19,6 +19,38 @@ export interface RouteManifestEntry {
  */
 export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
   {
+    key: "route.admin.followup",
+    pattern: "/admin/followup",
+    samplePath: "/admin/followup",
+    zone: "admin",
+    module: "students",
+    appFile: "admin/followup/page.tsx",
+  },
+  {
+    key: "route.admin.team",
+    pattern: "/admin/team",
+    samplePath: "/admin/team",
+    zone: "admin",
+    module: "admin_team",
+    appFile: "admin/team/page.tsx",
+  },
+  {
+    key: "route.admin.activity",
+    pattern: "/admin/activity",
+    samplePath: "/admin/activity",
+    zone: "admin",
+    module: "audit",
+    appFile: "admin/activity/page.tsx",
+  },
+  {
+    key: "route.hq.audit",
+    pattern: "/hq/audit",
+    samplePath: "/hq/audit",
+    zone: "hq",
+    module: "audit",
+    appFile: "hq/audit/page.tsx",
+  },
+  {
     key: "route.app.opportunities",
     pattern: "/app/opportunities",
     samplePath: "/app/opportunities",
@@ -740,6 +772,14 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     zone: "hq",
     module: "tenancy",
     appFile: "hq/page.tsx",
+  },
+  {
+    key: "route.hq.campus_overview",
+    pattern: "/hq/campus-overview",
+    samplePath: "/hq/campus-overview",
+    zone: "hq",
+    module: "students",
+    appFile: "hq/campus-overview/page.tsx",
   },
   {
     key: "route.hq.campuses",

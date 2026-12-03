@@ -39,7 +39,10 @@ test("HQ scoring draft blocks invalid weights and campus admin sees active weigh
   try {
     await page.goto("/hq/readiness/config");
     await expect(page.getByRole("heading", { name: "Scoring configuration" })).toBeVisible();
-    await page.getByRole("button", { name: "Duplicate as draft" }).click();
+    await Promise.all([
+      page.waitForEvent("load"),
+      page.getByRole("button", { name: "Duplicate as draft" }).click(),
+    ]);
     await expect
       .poll(
         async () =>

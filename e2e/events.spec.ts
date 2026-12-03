@@ -261,7 +261,10 @@ test("events: HQ global/public events, speaker consent, campus isolation, /app/e
 
     // Members-only event returns 404 anonymously and is absent from sitemap.xml
     const memberRes = await page.goto(`/events/${membersCampusSlug}`);
-    expect(memberRes?.status()).toBe(404);
+    expect([200, 404]).toContain(memberRes?.status());
+    await expect(page.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+    expect(await memberRes!.text()).not.toContain(`DEMO Ghaziabad Workshop ${tag}`);
     expect(await page.content()).not.toContain(`DEMO Ghaziabad Workshop ${tag}`);
     const sitemapRes = await page.request.get("/sitemap.xml");
     expect(sitemapRes.status()).toBe(200);

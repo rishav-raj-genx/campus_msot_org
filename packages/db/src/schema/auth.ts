@@ -26,6 +26,8 @@ export const user = pgTable(
     status: userStatus("status").notNull().default("active"),
     /** Written by the two-factor plugin once TOTP is verified. */
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+    lastLoginAt: timestamptz("last_login_at"),
+    lastActivityAt: timestamptz("last_activity_at"),
     ...timestamps(),
   },
   (t) => [

@@ -46,6 +46,11 @@ describe("nav config", () => {
     const liveIds = new Set(["sign-in", "practice", "events", "about", "help", "privacy", "terms"]);
     // Phase 6 ships /app; Phase 7 ships HQ structure/admins/settings; Phase 8 ships student lists.
     const liveHrefs = new Set([
+      "/admin",
+      "/admin/followup",
+      "/admin/team",
+      "/admin/activity",
+      "/hq/audit",
       "/admin/readiness",
       "/hq/readiness",
       "/admin/readiness/config",
@@ -109,19 +114,30 @@ describe("nav config", () => {
   });
 
   it("visibleNav hides planned entries unless asked; isActive matches zone roots exactly", () => {
-    const items = [live("a", "/admin/students"), ...ADMIN_NAV];
+    const planned: NavItem = {
+      id: "future",
+      label: "Future",
+      href: "/admin/future",
+      status: "planned",
+      deliveredBy: "Later phase",
+    };
+    const items = [live("a", "/admin/students"), ...ADMIN_NAV, planned];
     expect(visibleNav(items).map((i) => i.id)).toEqual([
       "a",
       "readiness-config",
       "assessments",
       "rankings",
       "open-source",
+      "overview",
+      "followup",
+      "activity",
       "students",
       "verification",
       "readiness",
       "opportunities",
       "events",
       "clubs",
+      "team",
     ]);
     expect(visibleNav(items, { includePlanned: true })).toHaveLength(items.length);
     expect(isActive(live("x", "/admin"), "/admin")).toBe(true);

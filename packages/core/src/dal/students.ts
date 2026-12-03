@@ -20,6 +20,7 @@ import {
   type StudentListStatus,
 } from "../list";
 import { assertValidScope } from "./index";
+import { followupPredicate } from "./overview-predicates";
 import { getHqFieldAudiences } from "./profile-visibility";
 
 const {
@@ -165,6 +166,17 @@ export function buildStudentListWhere(scope: Scope, filters: StudentListFilters)
         ilike(sql`${student.officialEmail}::text`, pattern),
       ),
     );
+  }
+
+  if (filters.platform) {
+    conditions.push(sql`EXISTS (SELECT 1 FROM external_account overview_account
+      WHERE overview_account.student_id = ${student.id}
+      AND overview_account.platform = ${filters.platform} AND overview_account.active
+      AND length(trim(overview_account.handle)) > 0)`);
+  }
+  if (filters.needsFollowup !== undefined) {
+    const needsFollowup = followupPredicate(scope, sql`${student.id}`);
+    conditions.push(filters.needsFollowup ? needsFollowup : sql`NOT ${needsFollowup}`);
   }
 
   if (filters.completion) {

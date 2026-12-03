@@ -1,31 +1,49 @@
-# Phase handoff: Phase 20 PASS → Phase 21 kickoff
+# Phase handoff: Phase 21 PASS; Phase 22 kickoff READY
 
-Date: 2026-12-03 (Asia/Kolkata). Branch `phase-15-progress`, HEAD `520f11d` (`phase 19`). **Phases 1–20 PASS; P20-AC-1…5 met.** All 56 intended changed/untracked files remain uncommitted and nothing is staged. No commit, push, deployment, new dependency or non-local database operation was performed.
+Date: 2026-12-03 (Asia/Kolkata). Branch `phase-15-progress`, HEAD `6816eb6` (`phase 20`). **Phase 21 Prompt 21.4 final audit PASS; P21-AC-1…5 met.** Phase 22 has not started. All work remains unstaged/uncommitted; no commit, push, deployment or non-local database operation.
 
-## Delivered interfaces and repairs
+## Repository state and next action
 
-Migration 0036 adds/backfills unique name-derived `student_profile.profile_slug` values, search indexes and the insert trigger. Students can regenerate their slug once, with row locking and audit. `/app/students` provides the active-student directory with scope, fuzzy name/skill search, filters and 24-card pages. `/app/students/[slug]` and its intercepted modal share the authorized member loader/DAL. Private student fields, pending work and unshared resumes are excluded, including when viewing one's own member profile. Programming and OSS member leaderboard links replace the temporary drawer. Administrative detail links retain their existing scopes.
+**72 intended Phase 21 paths**, including **64 TS/TSX files**, remain changed/untracked. The final audit changed 12 paths; 60 inherited paths are byte-for-byte unchanged. Complete inventory: `/tmp/p21-4-changed-paths.json`. Tested source hashes: `/tmp/p21-4-source-hashes.json` (64 TS/TSX files plus migration SQL); pre-audit baseline: `/tmp/p21-4-baseline.json`. No dependency or Next/Playwright configuration changes.
 
-HQ privacy edits require fresh authentication, stay within registry maxima and audit `settings.update`. The audit fixed hidden metadata/filter matches, per-student search leakage, raw identifier fallbacks and unprojected leaderboard fields. Hidden programming metrics are excluded before ranking/filtering. Mobile table containment and viewport-based modal geometry keep Close visible. Header/body scrolling, focus restoration and back/forward history are covered. The null catch-all modal slot is registered in the route manifest and authorization matrix. Browser fixtures restore settings and delete their readiness-score rows before student cleanup.
+Start **Phase 22 Prompt 22.1 in a fresh chat** using prompts.md. Compare the current branch/head/worktree with this handoff, re-read its required plan sections and independently rerun all Phase 21 gates before implementing Phase 22. Do not infer PASS from this document alone. Comparison/report implementation belongs to Phase 22; PDF remains Phase 23. No deferred module work is authorized.
 
-## Final gates and environment
+## Delivered interfaces and decisions
 
-Guarded DB-CHECKS reset, migrated through 0036 and DEMO-seeded the disposable local database. The settings bootstrap supplied defaults and an active scoring config without creating users/students. CHECKS passed formatting, lint, strict typecheck, **118 files / 1,229 tests**, and web/worker builds. AUTHZ passed **17/17**. Full E2E passed **146 with two established gallery skips in 11.7 minutes**, across desktop, 390 px mobile and production, with no failing or flaky tests. Both viewports passed every new Phase 20 trace: directory search, profile/leaderboard modals, GitHub navigation, history/focus, HQ narrowing, widening denial and resume sharing.
+- `/admin` uses nine campus-scoped SQL aggregates with live StatTiles, Recharts/text equivalents and filtered drill-downs. HQ selects one campus and opens the shared read-only `/hq/campus-overview`; HQ scope stays `all`. Top-five and preview lists are bounded in SQL. Pending PR disqualifications are explicitly Not available because the existing model applies disqualifications immediately.
+- `dal/overview-predicates.ts` shares follow-up branches between count, roster, preview, full list and CSV. `/admin/followup` and registered `followup` CSV return one row per active/invited student, reason codes, assessment/platform details and next steps. Staff academic reasons obey HQ/student privacy; President/VP never receive them. Attendance is flagged **strictly below 75%**, excluding exactly 75%.
+- `/admin/team` lists active campus-admin grants, titles/names and real persistent login/activity timestamps, read-only. Unknown values display Not recorded. Migration **0037_quiet_next_avengers** adds nullable `user.last_login_at` and `last_activity_at`, backfilled from retained sessions. Authenticated viewer activity writes occur after session/MFA checks, monotonically, with a one-minute activity-write threshold; logout does not erase history.
+- `/admin/activity` projects registered, permitted non-sensitive fields before HTML/CSV serialization. Academic diffs, sensitive/unknown nested payloads and metadata are excluded for all campus-admin titles. `/hq/audit` includes all campuses, academic diffs and scrubbed context with actor/action/entity/IST-date/campus filters, including archived campuses. Registered `audit` CSV uses identical scope/filter/projection. Runtime audit storage remains insert-only.
+- The final audit repaired the activity tile's window mismatch: both overview activity tiles pass validated `recentDays=30`; page, pagination and CSV share it. Filter submissions retain the shortcut; explicit IST dates replace it. Foreign-campus overrides on `/admin` now also record `authz.denied` through the existing operational scope helper.
+- `list/operations.ts` defines the URL contracts; `exports/operations.ts` registers exports. The pure `exports/limits.ts` keeps CSV serialization out of the worker graph. Existing scoring formulas, role rights and privacy defaults are unchanged. OQ-04/OQ-12 defaults remain in force; no Phase 21 owner input remains outstanding.
 
-Concurrent local testing required an isolated checkout with independent local Postgres/Mailpit services. All 53 changed source files matched the primary checkout by SHA-256 after the final run. The temporary app/worker and Compose services were stopped and the checkout removed. Logs remain at `/tmp/p20-final-{db,gates,authz,e2e}.log`; desktop/mobile screenshots are at `/tmp/p20-audit-evidence/`. These temporary artifacts are supplemental; durable evidence is in the audit report.
+## Final verification evidence
 
-The primary development database was separately guarded-reset, migrated, DEMO-seeded and bootstrapped for a clean handoff. No non-local database was touched. Final secret, TODO/debug, dependency, deferred/later-phase and whitespace scans were clear; `.env` remains ignored. Phase 21–25 and deferred practice/ingestion implementations remain untouched.
+All final gates exited **0** against frozen implementation source:
 
-## Owner decisions and recovery
+| Gate      | Actual result                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| DB-CHECKS | Guarded disposable local reset, migrations through 0037, DEMO seed and settings/scoring bootstrap; full tests below passed afterward |
+| CHECKS    | Format/lint/strict typecheck, **124 files / 1,258 tests** (187.97 seconds), web/worker builds                                        |
+| AUTHZ     | **19/19** (24.41 seconds), including actual scoped reads/CSV, tiering/redaction and audited campus tampering                         |
+| E2E       | **150 passed / two established mobile gallery skips in 10.7 minutes**, desktop/390 px mobile/production; zero failures/flaky tests   |
 
-**OQ-04 and OQ-12 remain open for HQ sign-off; retain `directory.crossCampus = true`.** Turning it off restricts profile/directory access to the viewer's campus. Rankings retain their cohort default. Self visibility is separate from the privacy ceiling: `super_admin` hides skills from ordinary members/admins while the owner and HQ retain their permitted access.
+Focused repair tests passed **26/26**; both overview/operational browser journeys on both viewports passed **4/4 in 1.4 minutes**; audit-window presentation assertions passed **3/3**. The combined trace starts at `/admin`, follows the backlog to verify a real synthetic item, asserts persisted status/reviewer/private note and reduced backlog, then follow-up CSV, team and activity. It checks another campus's exclusion, President academic-reason denial, campus-admin denial at `/hq/audit`, HQ filters/export, axe and no overflow. The test checks the queued readiness job because recomputation intentionally waits 60 seconds; scheduling is unchanged. Synthetic child rows/jobs are cleaned up.
 
-Next's streamed not-found UI may retain HTTP 200. Negative browser tests require not-found UI, noindex and no peer data; the DAL denies with `NotFoundError`. Peer OSS detail retains its existing authorization: members see projected summaries, tracker navigation and safe external GitHub links; own detail links remain available.
+Both audit defects were reproduced before repair and all required gates rerun. Final source/scope/whitespace/debug/secret checks pass; eight configured secret values were checked without printing them. No fabricated KPI numbers or colour-only chart information. No comparison, PDF, deferred work or unrelated changes.
 
-On application rollback retain the additive slug columns, constraints, trigger, functions, indexes and audit history; use a reviewed forward migration. Regenerating a slug intentionally invalidates its old URL.
+Logs: `/tmp/p21-4-final-{db,checks,authz,e2e}.log`; focused/regression logs `/tmp/p21-4-{focused,focused-e2e,window-ui,home-red,activity-red}.log`. Screenshots: `/tmp/p21-overview-{desktop-chromium,mobile-390}.png`, `/tmp/p21-3-{followup,activity,hq-audit}-{desktop-chromium,mobile-390}.png`. Full evidence: [21.4 report](docs/reports/phase-21-prompt-21.4.md); historical [21.2](docs/reports/phase-21-prompt-21.2.md) and [21.3](docs/reports/phase-21-prompt-21.3.md) reports retain earlier failures/repairs and gates.
 
-## Next chat
+## Recovery and local verification commands
 
-Start **Phase 21 Prompt 21.1** in a new chat. Read `prompts.md` §0, Phase 21, this handoff and `IMPLEMENTATION_STATUS.md`; compare the uncommitted scope and independently reverify the Phase 20 prerequisite gates before Phase 21 implementation. No Phase 21 work has started. There are no known Phase 20 defects or blockers.
+Retain migration 0037's additive timestamp columns and all audit/domain history on application rollback; use reviewed forward migrations for corrections. Only reset disposable local databases with the guarded script. DEMO seed needs the settings/scoring bootstrap; it creates no users.
 
-Full acceptance, changed-file and repair evidence: [Prompt 20.5 report](docs/reports/phase-20-prompt-20.5.md).
+```sh
+docker compose up -d
+pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev && pnpm db:seed:prod-bootstrap
+pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm test:authz
+pnpm e2e
+```
+
+**Resume point: Phase 22 Prompt 22.1 kickoff in a fresh chat. No implementation work remains in Phase 21.**

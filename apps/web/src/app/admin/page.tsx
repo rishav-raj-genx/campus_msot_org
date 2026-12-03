@@ -1,42 +1,46 @@
-import Link from "next/link";
+import { ForbiddenError } from "@campus-msot/core/authz";
+import { getCampusOverview, listFollowup } from "@campus-msot/core/dal";
+import { FOLLOWUP_LIST } from "@campus-msot/core/list";
 
-import { ADMIN_NAV, visibleNav } from "@/components/shells/nav-config";
+import { CampusOverviewView } from "@/components/admin/campus-overview";
+import { PermissionDenied } from "@/components/ui/feedback";
+import { operationalScope } from "@/lib/operational-pages";
 import { checkAdminZoneAccess } from "@/lib/zone-guards";
 
 export const metadata = {
   title: "Campus Admin",
 };
 
-export default async function AdminHomePage() {
+interface AdminHomePageProps {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function AdminHomePage({ searchParams }: AdminHomePageProps) {
   const access = await checkAdminZoneAccess();
   if (!access.allowed) return null;
-  const modules = visibleNav(ADMIN_NAV).filter((item) => item.href !== "/admin");
-
+  const params = await searchParams;
+  const requestedCampusId = typeof params.campusId === "string" ? params.campusId : undefined;
+  const scope = await operationalScope(
+    access.data.viewer,
+    "students",
+    "route.zone.admin",
+    requestedCampusId,
+  ).catch((error: unknown) => {
+    if (error instanceof ForbiddenError) return null;
+    throw error;
+  });
+  if (!scope) return <PermissionDenied whoCanSee="Campus Admins assigned to this campus." />;
+  const data = await getCampusOverview(scope);
+  const followup = await listFollowup(scope, {
+    ...FOLLOWUP_LIST.defaults(),
+    pageSize: 5,
+  });
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <p className="text-sm text-text-muted">Campus Admin Console</p>
-        <h1 className="text-2xl font-semibold">{access.data.campusName}</h1>
-      </div>
-
-      <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-card-bg p-5">
-        <h2 className="text-base font-semibold">Available modules</h2>
-        {modules.length > 0 ? (
-          <ul className="flex flex-col gap-1">
-            {modules.map((item) => (
-              <li key={item.id}>
-                <Link href={item.href} className="text-accent-text underline">
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <p className="text-sm text-text-muted">
-          Your campus-scoped admin session is active. Verification queue, readiness, opportunities,
-          and campus reports arrive in upcoming phases.
-        </p>
-      </section>
-    </div>
+    <CampusOverviewView
+      data={data}
+      campusName={access.data.campusName}
+      zone="admin"
+      followupRows={followup.rows}
+    />
   );
 }

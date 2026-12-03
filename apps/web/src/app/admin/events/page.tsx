@@ -1,5 +1,9 @@
 import { EventAdminPage } from "@/components/events/event-pages";
 
-export default function Page() {
-  return <EventAdminPage zone="admin" />;
+interface PageProps {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default function Page({ searchParams }: PageProps) {
+  return <EventAdminPage zone="admin" searchParams={searchParams} />;
 }

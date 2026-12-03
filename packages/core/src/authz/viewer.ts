@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { getDb, schema, type Executor } from "@campus-msot/db";
 
@@ -291,7 +291,7 @@ export async function getViewer(options: GetViewerOptions = {}): Promise<Viewer>
   const now = options.now ?? new Date();
 
   const activeSession = await getActiveSession(auth, options.headers);
-  return resolveViewerFromSession(
+  const viewer = await resolveViewerFromSession(
     activeSession,
     {
       getActiveGrants: (userId) => getActiveGrantsForUser(db, userId),
@@ -302,4 +302,12 @@ export async function getViewer(options: GetViewerOptions = {}): Promise<Viewer>
     },
     now,
   );
+  if (viewer.authenticated) {
+    await db.execute(sql`UPDATE "user" SET
+      last_login_at = greatest(last_login_at, ${viewer.session.createdAt.toISOString()}::timestamptz),
+      last_activity_at = greatest(last_activity_at, ${now.toISOString()}::timestamptz)
+      WHERE id = ${viewer.userId} AND (last_login_at IS NULL OR last_login_at < ${viewer.session.createdAt.toISOString()}::timestamptz
+        OR last_activity_at IS NULL OR last_activity_at < ${now.toISOString()}::timestamptz - interval '1 minute')`);
+  }
+  return viewer;
 }

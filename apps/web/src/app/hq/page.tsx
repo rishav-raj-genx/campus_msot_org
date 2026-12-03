@@ -1,8 +1,10 @@
 import Link from "next/link";
 
+import { listHqCampusOptions } from "@campus-msot/core/dal";
 import { scoresUpdating } from "@campus-msot/core/scoring";
 
 import { visibleNav, HQ_NAV } from "@/components/shells/nav-config";
+import { readHqCampusFilter } from "@/lib/hq-campus-filter";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
 
 export const metadata = {
@@ -15,6 +17,7 @@ export default async function HqHomePage() {
   // Only modules that are live are listed (nav-config convention: no dead links).
   const modules = visibleNav(HQ_NAV).filter((item) => item.href !== "/hq");
   const updating = await scoresUpdating();
+  const selected = await readHqCampusFilter(await listHqCampusOptions(access.data.scope));
   const ist = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
@@ -30,6 +33,13 @@ export default async function HqHomePage() {
       </div>
 
       <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-card-bg p-5">
+        {selected ? (
+          <Link href="/hq/campus-overview" className="text-accent-text underline">
+            View {selected.label} campus overview (read-only)
+          </Link>
+        ) : (
+          <p>Select a campus to open its read-only overview.</p>
+        )}
         {quarterEnd ? (
           <p role="status" className="rounded border border-border-strong p-3">
             Quarter end: review scores and{" "}

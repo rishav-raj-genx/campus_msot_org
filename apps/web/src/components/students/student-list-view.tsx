@@ -113,6 +113,20 @@ export function StudentListView({
   );
 
   const appliedFilters: AppliedFilter[] = [];
+  if (query.filters.platform) {
+    appliedFilters.push({
+      key: "platform",
+      label: `Linked platform: ${query.filters.platform}`,
+      onRemove: () => updateFilters({ ...urlQuery.filters, platform: undefined }),
+    });
+  }
+  if (query.filters.needsFollowup !== undefined) {
+    appliedFilters.push({
+      key: "needsFollowup",
+      label: query.filters.needsFollowup ? "Needs follow-up" : "No follow-up flags",
+      onRemove: () => updateFilters({ ...urlQuery.filters, needsFollowup: undefined }),
+    });
+  }
   if (query.filters.q) {
     appliedFilters.push({
       key: "q",

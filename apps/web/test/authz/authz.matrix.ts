@@ -198,6 +198,15 @@ export const ACADEMIC_FORBIDDEN_KEYS: Readonly<Record<Audience, readonly string[
 };
 
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
+  {
+    key: "route.admin.followup",
+    kind: "route",
+    module: "students",
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  },
+  { key: "route.admin.team", kind: "route", module: "admin_team", outcomes: ADMIN_ROUTE_OUTCOMES },
+  { key: "route.admin.activity", kind: "route", module: "audit", outcomes: ADMIN_ROUTE_OUTCOMES },
+  { key: "route.hq.audit", kind: "route", module: "audit", outcomes: HQ_ROUTE_OUTCOMES },
   ...[
     "route.app.opportunities",
     "route.app.opportunities_category",
@@ -909,6 +918,13 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     module: "students",
     outcomes: HQ_ROUTE_OUTCOMES,
     notes: "HQ student creation with campus selector.",
+  },
+  {
+    key: "route.hq.campus_overview",
+    kind: "route",
+    module: "students",
+    outcomes: HQ_ROUTE_OUTCOMES,
+    notes: "Read-only selected-campus overview; HQ Scope remains all.",
   },
   {
     key: "route.hq.student_detail",

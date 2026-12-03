@@ -16,6 +16,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { getAcademicRecord } from "@campus-msot/core/academics";
+import { writeAudit } from "@campus-msot/core/audit";
 import {
   ACTION_REGISTRY,
   ForbiddenError,
@@ -49,12 +50,17 @@ import {
   type AuthzFixtureSet,
 } from "@campus-msot/core/authz/testing";
 import {
+  getCampusOverview,
+  listFollowup,
+  listCampusTeam,
+  listAuditFeed,
   getPublicCampusBySlug,
   getStudentById,
   listDirectory,
   listStudents,
 } from "@campus-msot/core/dal";
 import { getPublicEventBySlug, listPublicEvents } from "@campus-msot/core/events";
+import { AUDIT_LIST, FOLLOWUP_LIST } from "@campus-msot/core/list";
 import { setSetting } from "@campus-msot/core/settings";
 import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
@@ -131,6 +137,7 @@ import { loadImportJobPage } from "@/lib/imports-page";
 import { loadJobsPage } from "@/lib/jobs-page";
 import { decideMemberGate, ONBOARDING_PATH } from "@/lib/member-gate";
 import { loadMemberHome } from "@/lib/member-home";
+import { operationalScope } from "@/lib/operational-pages";
 import { revokeAllSessionsAction, revokeOwnSessionAction } from "@/lib/settings-actions";
 import {
   createStudentAction,
@@ -544,6 +551,118 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
         expect(await tx.select().from(schema.academicProfile)).toEqual(before);
       }
     }));
+  it("operational lists (21.3): real scopes, both CSV endpoints, academic redaction and audited campus tampering", () =>
+    withAuthzRollback(async (tx) => {
+      const world = await seedAuthzFixtures(tx);
+      const academic = await writeAudit(
+        {
+          actor: { kind: "user", userId: world.fixtures.sa.userId! },
+          action: "academic.update",
+          entityType: "academic_cell",
+          campusId: world.campuses.G.id,
+          after: { value: "DEMO-PRIVATE-ACADEMIC" },
+        },
+        tx,
+      );
+      for (const actor of ["caG", "presG", "caJ", "sa"] as const) {
+        const scope = await scopeFor(world.fixtures[actor].viewer, "audit", "read", { db: tx });
+        const audits = await listAuditFeed(scope, AUDIT_LIST.defaults(), tx);
+        const followup = await listFollowup(scope, FOLLOWUP_LIST.defaults(), tx);
+        const team = await listCampusTeam(scope, undefined, tx);
+        expect(team.length).toBeGreaterThan(0);
+        if (actor !== "sa") {
+          const campusId = actor === "caJ" ? world.campuses.J.id : world.campuses.G.id;
+          expect(followup.rows.every((row) => row.campusId === campusId)).toBe(true);
+          expect(audits.rows.every((row) => row.campusId === campusId)).toBe(true);
+          expect(JSON.stringify(audits)).not.toContain("DEMO-PRIVATE-ACADEMIC");
+        } else
+          expect(audits.rows.find((row) => row.id === academic.id)?.after).toEqual({
+            value: "DEMO-PRIVATE-ACADEMIC",
+          });
+      }
+      await expect(
+        operationalScope(
+          world.fixtures.caG.viewer,
+          "audit",
+          "route.admin.activity",
+          world.campuses.J.id,
+          tx,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      const denied = await tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, "authz.denied"));
+      expect(denied.some((row) => row.campusId === world.campuses.G.id)).toBe(true);
+      for (const actor of AUTHZ_FIXTURE_IDS) {
+        const fixture = world.fixtures[actor];
+        for (const list of ["followup", "audit"] as const) {
+          const response = await handleGetExportCsv(
+            buildRequest(world.baseURL, `/api/v1/exports/${list}.csv`, { cookie: fixture.cookie }),
+            { getViewer: () => Promise.resolve(fixture.viewer), db: tx },
+          );
+          expect(response.status).toBe(
+            actor === "anon" ? 401 : ["caG", "presG", "caJ", "sa"].includes(actor) ? 200 : 403,
+          );
+          const body = await response.text();
+          if (actor !== "sa") expect(body).not.toContain("DEMO-PRIVATE-ACADEMIC");
+        }
+        if (!["caG", "presG", "caJ", "sa"].includes(actor)) {
+          const scope = await scopeFor(fixture.viewer, "public", "read", { db: tx });
+          await expect(listCampusTeam(scope, undefined, tx)).rejects.toBeInstanceOf(ForbiddenError);
+          await expect(listFollowup(scope, FOLLOWUP_LIST.defaults(), tx)).rejects.toBeInstanceOf(
+            ForbiddenError,
+          );
+          await expect(listAuditFeed(scope, AUDIT_LIST.defaults(), tx)).rejects.toBeInstanceOf(
+            ForbiddenError,
+          );
+        }
+      }
+    }));
+
+  it("campus overview (21.2): real admin scopes stay local, HQ selects one campus, and member scopes are denied", () =>
+    withAuthzRollback(async (tx) => {
+      const world = await seedAuthzFixtures(tx);
+      for (const actor of ["caG", "presG", "caJ"] as const) {
+        const scope = await scopeFor(world.fixtures[actor].viewer, "students", "read", { db: tx });
+        const campusId = actor === "caJ" ? world.campuses.J.id : world.campuses.G.id;
+        const remoteId = actor === "caJ" ? world.campuses.G.id : world.campuses.J.id;
+        const data = await getCampusOverview(scope, campusId, tx);
+        expect(data.campusId).toBe(campusId);
+        expect(data.students.total).toBe(actor === "caJ" ? 1 : 4);
+        assertNoForbiddenKeys(
+          data,
+          [
+            "before",
+            "after",
+            "privateNote",
+            "cgpa",
+            "attendancePct",
+            "activeBacklogs",
+            "officialEmail",
+            "phone",
+          ],
+          `overview ${actor}`,
+        );
+        await expect(getCampusOverview(scope, remoteId, tx)).rejects.toBeInstanceOf(ForbiddenError);
+      }
+      const hq = await scopeFor(world.fixtures.sa.viewer, "students", "read", { db: tx });
+      expect((await getCampusOverview(hq, world.campuses.G.id, tx)).students.total).toBe(4);
+      expect((await getCampusOverview(hq, world.campuses.J.id, tx)).students.total).toBe(1);
+      expect(hq.campusIds).toBe("all");
+      await expect(getCampusOverview(hq, undefined, tx)).rejects.toBeInstanceOf(ForbiddenError);
+      for (const actor of ["stuG1", "stuG2", "stuG3", "stuJ1"] as const) {
+        const scope = await scopeFor(world.fixtures[actor].viewer, "directory", "read", { db: tx });
+        await expect(getCampusOverview(scope, world.campuses.G.id, tx)).rejects.toBeInstanceOf(
+          ForbiddenError,
+        );
+      }
+      const publicScope = await scopeFor(world.fixtures.anon.viewer, "public", "read", { db: tx });
+      await expect(getCampusOverview(publicScope, world.campuses.G.id, tx)).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
+    }));
+
   it("My Work loaders hide peer submissions and private review fields from every student", () =>
     withAuthzRollback(async (tx) => {
       const { fixtures } = await seedAuthzFixtures(tx);

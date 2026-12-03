@@ -244,8 +244,12 @@ test("OSS separate counts, cohort scope, detail, admin reason, HQ policy and sco
       await adminPage.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
     ).toBe(false);
     expect(await adminPage.evaluate(() => visualViewport?.scale ?? 1)).toBe(1);
-    await test.step("Campus admin disqualifies PR", () =>
-      merged.getByRole("button", { name: "Disqualify PR" }).click());
+    await test.step("Campus admin disqualifies PR", async () => {
+      const submit = merged.getByRole("button", { name: "Disqualify PR" });
+      await submit.focus();
+      await expect(submit).toBeFocused();
+      await submit.press("Enter");
+    });
     await expect(adminPage).toHaveURL(/tab=open-source/);
     await expect(
       adminPage.getByText("Admin disqualification: DEMO disqualified by campus admin"),

@@ -306,6 +306,7 @@ export const OPPORTUNITY_LIST_FILTERS = {
   lifecycle: z.enum(["upcoming", "open", "closing_soon", "closed"]),
   campusId: z.uuid(),
   keyword: z.string().trim().min(1).max(160),
+  deadlineWithinDays: z.coerce.number().int().min(1).max(365),
 };
 export const OPPORTUNITY_LIST = defineList({
   sortKeys: ["created", "deadline", "title"] as const,
@@ -332,6 +333,9 @@ export async function listAdminOpportunityRows(
   const requestedCampusId = query.filters.campusId;
   const where = and(
     adminVisible(scope),
+    query.filters.deadlineWithinDays !== undefined
+      ? sql`${t.deadlineAt} >= now() AND ${t.deadlineAt} <= now() + make_interval(days => ${query.filters.deadlineWithinDays})`
+      : undefined,
     query.filters.category ? eq(t.category, query.filters.category) : undefined,
     query.filters.status ? eq(t.publishStatus, query.filters.status) : undefined,
     query.filters.lifecycle ? eq(t.lifecycleStatus, query.filters.lifecycle) : undefined,

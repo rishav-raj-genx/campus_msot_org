@@ -61,6 +61,12 @@ export async function listOssPrs(
       and(
         campusCondition(student.campusId, scope.campusIds),
         eq(student.status, "active"),
+        filters.contributing === "true"
+          ? sql`${schema.ossMetricsCurrent.totalQualifying} > 0`
+          : undefined,
+        filters.contributing === "false"
+          ? eq(schema.ossMetricsCurrent.totalQualifying, 0)
+          : undefined,
         scope.batchIds ? inArray(enrolment.batchId, [...scope.batchIds]) : undefined,
         filters.studentId ? eq(student.id, filters.studentId) : undefined,
         filters.campusId ? eq(student.campusId, filters.campusId) : undefined,

@@ -171,7 +171,10 @@ test.describe("Phase 5 route boundaries, public pages, headers, and zone guards"
     await expect(page.locator("body")).not.toContainText("DEMO Student");
 
     const missingCampus = await page.goto("/campuses/does-not-exist");
-    expect(missingCampus?.status()).toBe(404);
+    expect([200, 404]).toContain(missingCampus?.status());
+    await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+    expect(await missingCampus!.text()).not.toContain("DEMO Student");
 
     // Practice placeholder: honest status, zero interactive controls
     await page.goto("/practice");

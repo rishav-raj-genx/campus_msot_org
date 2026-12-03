@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { NotFoundError, scopeFor } from "@campus-msot/core/authz";
+import { listHqCampusOptions } from "@campus-msot/core/dal";
 import {
   getAdminEvent,
-  listAdminEvents,
+  listAdminEventRows,
+  EVENT_LIST,
   listEventCampuses,
   type EventFields,
 } from "@campus-msot/core/events";
@@ -14,15 +16,22 @@ import { EventTimeRange } from "./event-time";
 
 import { PermissionDenied } from "@/components/ui/feedback";
 import { StatusChip } from "@/components/ui/status-chip";
+import { readHqCampusFilter } from "@/lib/hq-campus-filter";
 import { checkAdminZoneAccess, checkHqZoneAccess } from "@/lib/zone-guards";
 
 export interface EventAdminPageProps {
   readonly zone: "admin" | "hq";
   readonly id?: string;
   readonly newItem?: boolean;
+  readonly searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export async function EventAdminPage({ zone, id, newItem = false }: EventAdminPageProps) {
+export async function EventAdminPage({
+  zone,
+  id,
+  newItem = false,
+  searchParams,
+}: EventAdminPageProps) {
   const access = zone === "hq" ? await checkHqZoneAccess() : await checkAdminZoneAccess();
   if (!access.allowed) return <PermissionDenied whoCanSee={access.whoCanSee} />;
 
@@ -31,7 +40,13 @@ export async function EventAdminPage({ zone, id, newItem = false }: EventAdminPa
   const base = `/${zone}/events`;
 
   if (!id && !newItem) {
-    const rows = await listAdminEvents(scope);
+    const search = { ...(await searchParams) };
+    if (zone === "hq" && search.campusId === undefined) {
+      const selected = await readHqCampusFilter(await listHqCampusOptions(access.data.scope));
+      if (selected) search.campusId = selected.id;
+    }
+    const query = EVENT_LIST.fromSearchParams(search);
+    const rows = await listAdminEventRows(scope, query);
     return (
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -39,7 +54,7 @@ export async function EventAdminPage({ zone, id, newItem = false }: EventAdminPa
           <div className="flex flex-wrap gap-2">
             <a
               className="rounded-md border border-border-subtle px-4 py-2 text-sm font-medium hover:bg-surface-sunken"
-              href="/api/v1/exports/events.csv"
+              href={`/api/v1/exports/events.csv?${EVENT_LIST.toSearchParams(query)}`}
             >
               Export CSV
             </a>
@@ -51,6 +66,8 @@ export async function EventAdminPage({ zone, id, newItem = false }: EventAdminPa
             </Link>
           </div>
         </div>
+
+        {query.filters.upcoming ? <p>Upcoming events in the selected campus</p> : null}
 
         {rows.length === 0 ? (
           <p className="text-sm text-text-muted">No events yet.</p>

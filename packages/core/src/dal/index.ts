@@ -18,6 +18,9 @@ import { ForbiddenError, NotFoundError, project, type Scope } from "../authz";
 import { getSetting } from "../settings";
 
 export * from "./leaderboard";
+export * from "./campus-overview";
+export * from "./campus-operations";
+export * from "./audit-feed";
 export * from "./coding-detail";
 
 export type DalExecutor = Executor;

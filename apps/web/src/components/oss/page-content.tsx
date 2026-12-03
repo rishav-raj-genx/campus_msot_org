@@ -185,6 +185,18 @@ export async function OssPageContent({
             <option value="false">No</option>
           </select>
         </label>
+        <label className="text-sm">
+          Contributing students
+          <select
+            name="contributing"
+            defaultValue={filters.contributing ?? ""}
+            className="mt-1 block w-full rounded-control border border-border-strong bg-surface p-2 text-base sm:text-sm"
+          >
+            <option value="">Everyone</option>
+            <option value="true">With qualifying PRs</option>
+            <option value="false">No qualifying PRs</option>
+          </select>
+        </label>
         <div className="flex items-end gap-3">
           <Button type="submit">Apply filters</Button>
           <Link href={base} className="text-sm text-accent-text underline">

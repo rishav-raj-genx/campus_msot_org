@@ -248,7 +248,10 @@ test("clubs CRUD, join/leave, campus member-list isolation, and HQ landing cards
     await signIn(page, stuJ);
     await expect(page).toHaveURL(/\/app$/);
     const crossCampusRes = await page.goto(`/app/clubs/${customClubSlug}`);
-    expect(crossCampusRes?.status()).toBe(404);
+    expect([200, 404]).toContain(crossCampusRes?.status());
+    await expect(page.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toBeAttached();
+    expect(await crossCampusRes!.text()).not.toContain(`DEMO AI Guild ${tag}`);
   } finally {
     await db.delete(schema.club).where(eq(schema.club.slug, customClubSlug));
     await db

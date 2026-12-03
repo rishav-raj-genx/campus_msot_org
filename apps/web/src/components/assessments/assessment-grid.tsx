@@ -77,6 +77,7 @@ export function AssessmentGrid({ context, rows, hq, maximum, campusAdminEntry }:
                       min="0"
                       max={row.maximum}
                       step="0.01"
+                      disabled={pending}
                       value={scores[row.studentId] ?? row.score ?? ""}
                       onChange={(e) => setScores({ ...scores, [row.studentId]: e.target.value })}
                       onKeyDown={(e) => {
@@ -121,7 +122,14 @@ export function AssessmentGrid({ context, rows, hq, maximum, campusAdminEntry }:
         <input type="hidden" name="batchId" value={context.batchId} />
         <label className="block">
           Assessment CSV
-          <input className="block" type="file" name="file" accept=".csv" required />
+          <input
+            className="block"
+            type="file"
+            name="file"
+            accept=".csv"
+            required
+            disabled={pending}
+          />
         </label>
         <button className="rounded border p-2" disabled={pending}>
           Preview assessment import
@@ -156,10 +164,16 @@ export function AssessmentGrid({ context, rows, hq, maximum, campusAdminEntry }:
               min="0.01"
               step="0.01"
               required
+              disabled={pending}
             />
           </label>
           <label className="block">
-            <input name="campusAdminEntry" type="checkbox" defaultChecked={campusAdminEntry} />{" "}
+            <input
+              name="campusAdminEntry"
+              type="checkbox"
+              defaultChecked={campusAdminEntry}
+              disabled={pending}
+            />{" "}
             Allow campus-admin assessment entry
           </label>
           <button className="rounded border p-2" disabled={pending}>

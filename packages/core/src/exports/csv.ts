@@ -1,7 +1,7 @@
 import { stringify } from "csv-stringify";
 
 export const UTF8_BOM = new Uint8Array([0xef, 0xbb, 0xbf]);
-export const MAX_SYNC_EXPORT_ROWS = 50_000;
+export { MAX_SYNC_EXPORT_ROWS } from "./limits";
 
 const IST_OFFSET_MINUTES = 330; // +05:30 fixed offset (Asia/Kolkata has no DST)
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;

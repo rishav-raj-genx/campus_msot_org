@@ -192,6 +192,7 @@ export async function clearGithubCurrent(db: Executor, studentId: string): Promi
   await enqueueStudentRecompute(studentId, db);
 }
 export const ossFilters = {
+  contributing: z.enum(["true", "false"]).optional(),
   campusId: z.uuid().optional(),
   batchId: z.uuid().optional(),
   sectionId: z.uuid().optional(),
@@ -260,6 +261,19 @@ export async function listOssLeaderboard(
     .where(
       and(
         eq(student.status, "active"),
+        filters.contributing === "true"
+          ? and(
+              visibleFilter("oss_metrics_current", "totalQualifying"),
+              isNotNull(externalAccount.id),
+              sql`${metrics.totalQualifying} > 0`,
+            )
+          : undefined,
+        filters.contributing === "false"
+          ? and(
+              visibleFilter("oss_metrics_current", "totalQualifying"),
+              eq(metrics.totalQualifying, 0),
+            )
+          : undefined,
         campusCondition(student.campusId, scope.campusIds),
         scope.batchIds ? inArray(enrolment.batchId, [...scope.batchIds]) : undefined,
         filters.campusId

@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { NotFoundError, scopeFor } from "@campus-msot/core/authz";
+import { listHqCampusOptions } from "@campus-msot/core/dal";
 import {
   getAdminOpportunity,
-  listAdminOpportunities,
+  listAdminOpportunityRows,
+  OPPORTUNITY_LIST,
   listOpportunityCampuses,
   type OpportunityFields,
 } from "@campus-msot/core/opportunities";
@@ -12,28 +14,44 @@ import {
 import { OpportunityEditor, type OpportunityEditorInitial } from "./opportunity-editor";
 
 import { PermissionDenied } from "@/components/ui/feedback";
+import { readHqCampusFilter } from "@/lib/hq-campus-filter";
 import { checkAdminZoneAccess, checkHqZoneAccess } from "@/lib/zone-guards";
 
 export interface OpportunityPageProps {
   readonly zone: "admin" | "hq";
   readonly id?: string;
   readonly newItem?: boolean;
+  readonly searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
-export async function OpportunityPage({ zone, id, newItem = false }: OpportunityPageProps) {
+export async function OpportunityPage({
+  zone,
+  id,
+  newItem = false,
+  searchParams,
+}: OpportunityPageProps) {
   const access = zone === "hq" ? await checkHqZoneAccess() : await checkAdminZoneAccess();
   if (!access.allowed) return <PermissionDenied whoCanSee={access.whoCanSee} />;
   const scope = await scopeFor(access.data.viewer, "opportunities", newItem ? "write" : "read");
   const campuses = await listOpportunityCampuses(scope);
   const base = `/${zone}/opportunities`;
   if (!id && !newItem) {
-    const rows = await listAdminOpportunities(scope);
+    const search = { ...(await searchParams) };
+    if (zone === "hq" && search.campusId === undefined) {
+      const selected = await readHqCampusFilter(await listHqCampusOptions(access.data.scope));
+      if (selected) search.campusId = selected.id;
+    }
+    const query = OPPORTUNITY_LIST.fromSearchParams(search);
+    const rows = await listAdminOpportunityRows(scope, query);
     return (
       <main className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">Opportunities</h1>
           <div className="flex flex-wrap gap-2">
-            <a className="rounded-md border px-4 py-2" href="/api/v1/exports/opportunities.csv">
+            <a
+              className="rounded-md border px-4 py-2"
+              href={`/api/v1/exports/opportunities.csv?${OPPORTUNITY_LIST.toSearchParams(query)}`}
+            >
               Export CSV
             </a>
             <Link className="rounded-md border px-4 py-2" href={`${base}/new`}>
@@ -41,6 +59,9 @@ export async function OpportunityPage({ zone, id, newItem = false }: Opportunity
             </Link>
           </div>
         </div>
+        {query.filters.deadlineWithinDays ? (
+          <p>Published deadlines within {query.filters.deadlineWithinDays} days</p>
+        ) : null}
         {rows.length === 0 ? (
           <p>No listings yet.</p>
         ) : (

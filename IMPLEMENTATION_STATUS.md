@@ -1,10 +1,10 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                             |
-| ------------------ | ------------------------------------------- |
-| **Overall status** | **Phases 1–20 PASS.**                       |
-| **Last updated**   | 2026-12-03 (Phase 20 final audit)           |
-| **How to proceed** | Start Phase 21 Prompt 21.1 in a fresh chat. |
+|                    |                                       |
+| ------------------ | ------------------------------------- |
+| **Overall status** | **Phases 1–21 PASS.**                 |
+| **Last updated**   | 2026-12-03 (Phase 21 Prompt 21.4)     |
+| **How to proceed** | Phase 22 Prompt 22.1 in a fresh chat. |
 
 ## Phase list
 
@@ -30,7 +30,7 @@
 | 18  | Opportunities (manual)                                     | **PASS**    | M    |
 | 19  | Events, clubs, public events page and landing cards        | **PASS**    | S–M  |
 | 20  | Student directory and profile view                         | **PASS**    | M    |
-| 21  | Campus Admin overview, follow-up, team and activity        | NOT STARTED | M    |
+| 21  | Campus Admin overview, follow-up, team and activity        | **PASS**    | M    |
 | 22  | HQ overview, cross-campus comparison and reports           | NOT STARTED | M    |
 | 23  | PDF exports and export completion                          | NOT STARTED | M    |
 | 24  | Security, privacy, performance and accessibility hardening | NOT STARTED | L    |
@@ -43,6 +43,30 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 21: Campus Admin overview, follow-up, team and activity (PASS, 2026-12-03)
+
+Prompt 21.1 independently reverified Phase 20: guarded local reset/migration/DEMO seed/settings bootstrap, formatting, lint, strict typecheck, **118 files / 1,229 tests**, both builds, **AUTHZ 17/17**, and **E2E 146 passed / two established skips in 11.8 minutes**. Initial branch/head and 56 uncommitted Phase 20 paths matched the handoff. HEAD advanced externally to `6816eb6` (`phase 20`), leaving a clean implementation baseline; this agent did not commit or push.
+
+Prompt 21.2 implements nine campus-scoped SQL overview queries, replacing `/admin` with live StatTiles, Recharts and text equivalents. HQ selects a campus and opens the shared read-only view at `/hq/campus-overview`; its branded scope remains `all`. Roster, contributor, deadline and event filters make drill-downs and existing CSV exports honor the selected set. The shared follow-up predicate includes profile/handle, activity, assessment and sync checks; academic flags honor title and privacy. **The owner approved attendance below 75% in this chat.** No scoring formula changed. PR disqualification has no pending lifecycle, so that tile explicitly reports Not available and links to open-source review.
+
+Eight integration tests cover golden aggregates, one query per panel, campus isolation, top-five limits, empty/unknown states, title/privacy enforcement, filter parity, bounded summaries and actual authz actors. Fixtures explicitly validate deferred opportunity constraints. Two presentation tests cover panels, URLs, text equivalents, read-only controls and axe. The generated AUTHZ suite includes a real overview-read case. Full browser runs exposed an existing assessment save/refresh race and an invalid opportunity fixture; assessment controls now disable during pending mutations, with a red/green regression test, and E2E opportunity targets are transactional. Browser denial assertions honor documented streaming not-found responses while requiring noindex and no private data. Native keyboard submission and an explicit draft-reload wait stabilize existing mutation journeys without changing server authorization or scoring formulas.
+
+**Prompt 21.2 complete; aggregate correctness and scope gate passed.** Guarded DB-CHECKS reset, migrated through 0036 and DEMO-seeded the disposable local database, with settings/scoring bootstrap. Final CHECKS passed format, lint, strict typecheck, **121 files / 1,241 tests** and web/worker builds; AUTHZ **18/18**; full desktop/mobile/production E2E **148 passed / two established gallery skips in 10.8 minutes**, with no failing or flaky tests. The repaired mobile OSS/scoring journeys also passed **9/9** across three repetitions. Desktop/mobile overview screenshots were inspected; accessibility and no-overflow assertions pass. Source hashes match the verified code; all **41 intended changed/untracked paths** pass whitespace, debug and secret scans. Nothing is staged and HEAD remains `6816eb6`. **Prompt 21.3 is READY.** Failed-run history, actual commands and final evidence: [Prompt 21.2 report](docs/reports/phase-21-prompt-21.2.md).
+
+Prompt 21.2 added no schema, seed, dependency, non-local database, commit, push or deployment change. Phases 22–25 and deferred implementations remain untouched. Phase 21 cannot PASS until its remaining prompts and final audit pass.
+
+**Prompt 21.3 complete; academic tiering and audit redaction gate passed.** The 21.2 precheck passed eight DAL tests, two presentation tests, AUTHZ 18/18 and both browser viewports before edits. Shared SQL reason branches supply the overview preview, roster membership, full `/admin/followup` list and registered `followup` CSV. President/VP academic reasons are excluded; staff reasons honor HQ/student privacy and attendance strictly below 75%. `/admin/team` is read-only; additive migration 0037 preserves recorded login/activity timestamps across logout. Authenticated viewer activity is recorded only after existing session/MFA checks and prevents false inactivity flags after session deletion. `/admin/activity` projects non-sensitive fields and hides academic diffs for every campus-admin title before HTML/CSV serialization. `/hq/audit` provides all-campus records, academic diffs, actor/action/entity/IST-date/campus filters and registered `audit` CSV, including archived campuses.
+
+Final guarded DB-CHECKS migrated through 0037, DEMO-seeded and bootstrapped settings/scoring. CHECKS passed formatting, lint, strict typecheck, **124 files / 1,257 tests** and web/worker builds; AUTHZ **19/19**; full desktop/mobile/production E2E **150 passed / two established gallery skips in 11.0 minutes**, with no failing or flaky tests. Focused cases passed **25/25**, operational/overview browser journeys **4/4**, and repaired shell navigation tests **10/10**. Screenshots were inspected. The logout/inactivity regression failed before repair and passed afterward. A SQL alias collision, worker serializer import, test selector/fixture issues and stale navigation expectations were repaired and required gates rerun; none were waived.
+
+This prompt changes **41 paths**, with **71 total Phase 21 paths** unstaged; **64 TS/TSX source hashes** match the verified code. Scope, whitespace, debug and secret scans pass. HEAD remains `6816eb6`; no commit, push, deployment, dependency addition or non-local database operation. Retain the nullable timestamp columns and all audit/domain data on application rollback. **Historical 21.3 gate:** Prompt 21.4 was READY; Phase 21 awaited the final audit recorded below. No owner input is outstanding for 21.3; existing OQ-04/OQ-12 defaults remain unchanged. Full evidence and recovery notes: [Prompt 21.3 report](docs/reports/phase-21-prompt-21.3.md).
+
+**Prompt 21.4 final audit PASS — P21-AC-1…5 met.** Re-read the requirements and inspected the full 71-path inherited diff, migration and snapshot; reverified 21.3 with 25 focused tests and AUTHZ 19/19. Repaired the activity tile/feed/CSV date-window mismatch and missing denial audit on the overview's foreign-campus filter. Explicit date filters replace the validated rolling-window shortcut. Extended the desktop/mobile browser trace from overview → pending verification → persisted decision/reduced backlog → follow-up export → team/activity, with scope, President and HQ denials. The intentional 60-second readiness recompute delay is unchanged; the test asserts its queued job and cleans up synthetic work/jobs.
+
+Fresh guarded **DB-CHECKS** passed migration 0037, DEMO seed and settings/scoring bootstrap. **CHECKS** passed formatting, lint, strict typecheck, **124 files / 1,258 tests** (187.97 seconds) and both builds. **AUTHZ 19/19** passed (24.41 seconds). Full desktop/mobile/production **E2E 150 passed / two established mobile gallery skips in 10.7 minutes**, zero failures/flaky tests. Focused tests **26/26**, browser journeys **4/4**, audit-window presentation **3/3**. Tiering/redaction and every overview tile destination pass. Screenshots were inspected; accessible text equivalents, axe and no-overflow assertions pass.
+
+The audit changes **12 paths**; **72 total Phase 21 paths** remain unstaged/uncommitted, with 60 inherited paths unchanged. All **64 TS/TSX files plus migration SQL** match the frozen tested source. Final scope, whitespace, debug and secret scans pass. HEAD remains `6816eb6`; no commits, dependencies, configuration changes, comparison/PDF/deferred work, deployment or non-local database operation. Retain migration 0037's nullable timestamp columns and all audit/domain history on application rollback; use reviewed forward migrations. No Phase 21 blocker/input remains; OQ-04/OQ-12 defaults and the explicit absent pending PR-disqualification queue remain unchanged. Full evidence: [Prompt 21.4 report](docs/reports/phase-21-prompt-21.4.md). **Phase 22 Prompt 22.1 is READY in a fresh chat**, beginning with its required Phase 21 re-verification. Phase 22 has not started.
 
 ### Phase 20: Student directory and profile view (PASS, 2026-12-03)
 

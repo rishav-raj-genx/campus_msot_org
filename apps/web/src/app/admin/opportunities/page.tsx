@@ -1,5 +1,9 @@
 import { OpportunityPage } from "@/components/opportunities/opportunity-pages";
 
-export default function Page() {
-  return <OpportunityPage zone="admin" />;
+interface PageProps {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default function Page({ searchParams }: PageProps) {
+  return <OpportunityPage zone="admin" searchParams={searchParams} />;
 }

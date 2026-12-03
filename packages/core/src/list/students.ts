@@ -49,6 +49,8 @@ export const STUDENT_LIST_FILTERS = {
   track: z.string().trim().min(1).max(80),
   status: z.array(z.enum(STUDENT_LIST_STATUSES)),
   completion: z.enum(STUDENT_COMPLETION_FILTERS),
+  platform: z.enum(["github", "leetcode", "codeforces", "codechef", "gfg", "hackerrank"]),
+  needsFollowup: z.stringbool(),
 };
 
 /**
