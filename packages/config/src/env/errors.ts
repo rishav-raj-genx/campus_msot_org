@@ -18,12 +18,17 @@ export class EnvValidationError extends Error {
     readonly scope: "server" | "public",
     readonly missing: readonly string[],
     readonly invalid: readonly InvalidVariable[],
+    namesOnly = false,
   ) {
     const lines = [`Invalid ${scope} environment configuration.`];
     if (missing.length > 0) lines.push(`  Missing: ${missing.join(", ")}`);
     for (const { name, reason } of invalid) lines.push(`  Invalid: ${name} (${reason})`);
     lines.push("  See .env.example for every variable and which phase needs it.");
-    super(lines.join("\n"));
+    super(
+      namesOnly
+        ? `Invalid ${scope} environment: ${[...new Set([...missing, ...invalid.map((entry) => entry.name)])].sort().join(", ")}`
+        : lines.join("\n"),
+    );
   }
 }
 
@@ -53,6 +58,7 @@ export function formatEnvError(
     [...invalid]
       .map(([name, reason]) => ({ name, reason }))
       .sort((a, b) => a.name.localeCompare(b.name)),
+    source.NODE_ENV === "production",
   );
 }
 

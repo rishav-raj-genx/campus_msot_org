@@ -26,7 +26,12 @@ export default defineConfig(
   },
   {
     name: "campus-msot/node-scripts",
-    files: ["apps/worker/**/*.{js,ts}", "**/*.config.{js,mjs,ts}", "eslint.config.js"],
+    files: [
+      "scripts/**/*.mjs",
+      "apps/worker/**/*.{js,ts}",
+      "**/*.config.{js,mjs,ts}",
+      "eslint.config.js",
+    ],
     languageOptions: { globals: globals.node },
   },
 );

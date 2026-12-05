@@ -45,7 +45,19 @@ export const DEMO_BANNER = [
 
 const excluded = (column: string) => sql.raw(`excluded."${column}"`);
 
-export async function seedDev(db: Executor): Promise<SeedSummary> {
+export interface SeedDevOptions {
+  readonly studentCount?: number;
+}
+
+export async function seedDev(db: Executor, options: SeedDevOptions = {}): Promise<SeedSummary> {
+  const studentCount = options.studentCount ?? DEMO_STUDENT_COUNT;
+  if (
+    !Number.isInteger(studentCount) ||
+    studentCount < 5 ||
+    studentCount > 50_000 ||
+    studentCount % DEMO_BATCHES.length !== 0
+  )
+    throw new RangeError("DEMO student count must be a multiple of five between 5 and 50000.");
   // Campuses (slug).
   const campuses = await db
     .insert(campus)
@@ -142,89 +154,100 @@ export async function seedDev(db: Executor): Promise<SeedSummary> {
     sectionRows.find((s) => s.batchId === batchId && s.code === code)!.id;
 
   // Students (official_email), then profile, active enrolment and handles.
-  const demo = Array.from({ length: DEMO_STUDENT_COUNT }, (_, i) => demoStudent(i + 1));
-  const studentRows = await db
-    .insert(student)
-    .values(
-      demo.map((d) => ({
-        campusId: campusId.get(DEMO_BATCHES[d.batchIndex]!.campus)!,
-        rollNo: d.rollNo,
-        fullName: d.fullName,
-        officialEmail: d.officialEmail,
-      })),
-    )
-    .onConflictDoUpdate({
-      target: student.officialEmail,
-      set: { rollNo: excluded("roll_no"), fullName: excluded("full_name") },
-    })
-    .returning({ id: student.id, email: student.officialEmail });
+  const demo = Array.from({ length: studentCount }, (_, i) =>
+    demoStudent(i + 1, studentCount / DEMO_BATCHES.length),
+  );
+  const studentRows: { id: string; email: string }[] = [];
+  for (let offset = 0; offset < demo.length; offset += 500) {
+    const chunk = demo.slice(offset, offset + 500);
+    studentRows.push(
+      ...(await db
+        .insert(student)
+        .values(
+          chunk.map((d) => ({
+            campusId: campusId.get(DEMO_BATCHES[d.batchIndex]!.campus)!,
+            rollNo: d.rollNo,
+            fullName: d.fullName,
+            officialEmail: d.officialEmail,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: student.officialEmail,
+          set: { rollNo: excluded("roll_no"), fullName: excluded("full_name") },
+        })
+        .returning({ id: student.id, email: student.officialEmail })),
+    );
+  }
   const studentId = new Map(studentRows.map((s) => [s.email.toLowerCase(), s.id]));
   const idOf = (d: (typeof demo)[number]) => studentId.get(d.officialEmail)!;
 
-  await db
-    .insert(studentProfile)
-    .values(demo.map((d) => ({ studentId: idOf(d), ...d.profile })))
-    .onConflictDoUpdate({
-      target: studentProfile.studentId,
-      set: {
-        bio: excluded("bio"),
-        skills: excluded("skills"),
-        interests: excluded("interests"),
-        track: excluded("track"),
-        githubUrl: excluded("github_url"),
-        linkedinUrl: excluded("linkedin_url"),
-        resumeUrl: excluded("resume_url"),
-        portfolioUrl: excluded("portfolio_url"),
-      },
-    });
-
-  await db
-    .insert(enrolment)
-    .values(
-      demo.map((d) => {
-        const batchId = batchIds[d.batchIndex]!;
-        return {
-          studentId: idOf(d),
-          batchId,
-          sectionId: sectionId(batchId, d.section),
-          startsOn: `${DEMO_BATCHES[d.batchIndex]!.startYear}-08-01`,
-          isActive: true,
-          reason: "admission" as const,
-        };
-      }),
-    )
-    .onConflictDoUpdate({
-      target: enrolment.studentId,
-      targetWhere: sql`${enrolment.isActive}`,
-      set: {
-        batchId: excluded("batch_id"),
-        sectionId: excluded("section_id"),
-        startsOn: excluded("starts_on"),
-      },
-    });
-
-  const accounts = demo.flatMap((d) =>
-    d.accounts.map((a) => ({
-      studentId: idOf(d),
-      platform: a.platform,
-      handle: a.handle,
-      handleNormalized: a.handle.toLowerCase(),
-      profileUrl: a.profileUrl,
-    })),
-  );
-  if (accounts.length > 0) {
+  for (let offset = 0; offset < demo.length; offset += 500) {
+    const chunk = demo.slice(offset, offset + 500);
     await db
-      .insert(externalAccount)
-      .values(accounts)
+      .insert(studentProfile)
+      .values(chunk.map((d) => ({ studentId: idOf(d), ...d.profile })))
       .onConflictDoUpdate({
-        target: [externalAccount.studentId, externalAccount.platform],
-        targetWhere: sql`${externalAccount.active}`,
+        target: studentProfile.studentId,
         set: {
-          handle: excluded("handle"),
-          handleNormalized: excluded("handle_normalized"),
-          profileUrl: excluded("profile_url"),
+          bio: excluded("bio"),
+          skills: excluded("skills"),
+          interests: excluded("interests"),
+          track: excluded("track"),
+          githubUrl: excluded("github_url"),
+          linkedinUrl: excluded("linkedin_url"),
+          resumeUrl: excluded("resume_url"),
+          portfolioUrl: excluded("portfolio_url"),
         },
       });
+
+    await db
+      .insert(enrolment)
+      .values(
+        chunk.map((d) => {
+          const batchId = batchIds[d.batchIndex]!;
+          return {
+            studentId: idOf(d),
+            batchId,
+            sectionId: sectionId(batchId, d.section),
+            startsOn: `${DEMO_BATCHES[d.batchIndex]!.startYear}-08-01`,
+            isActive: true,
+            reason: "admission" as const,
+          };
+        }),
+      )
+      .onConflictDoUpdate({
+        target: enrolment.studentId,
+        targetWhere: sql`${enrolment.isActive}`,
+        set: {
+          batchId: excluded("batch_id"),
+          sectionId: excluded("section_id"),
+          startsOn: excluded("starts_on"),
+        },
+      });
+
+    const accounts = chunk.flatMap((d) =>
+      d.accounts.map((a) => ({
+        studentId: idOf(d),
+        platform: a.platform,
+        handle: a.handle,
+        handleNormalized: a.handle.toLowerCase(),
+        profileUrl: a.profileUrl,
+      })),
+    );
+    if (accounts.length > 0) {
+      await db
+        .insert(externalAccount)
+        .values(accounts)
+        .onConflictDoUpdate({
+          target: [externalAccount.studentId, externalAccount.platform],
+          targetWhere: sql`${externalAccount.active}`,
+          set: {
+            handle: excluded("handle"),
+            handleNormalized: excluded("handle_normalized"),
+            profileUrl: excluded("profile_url"),
+          },
+        });
+    }
   }
 
   // Allowed email domains (domain, kind): the DEMO .test domains only.

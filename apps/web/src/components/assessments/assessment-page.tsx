@@ -10,6 +10,7 @@ import { getSetting } from "@campus-msot/core/settings";
 
 import { AssessmentGrid } from "./assessment-grid";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { checkAdminZoneAccess, checkHqZoneAccess } from "@/lib/zone-guards";
 
 export interface AssessmentPageProps {
@@ -48,6 +49,19 @@ export async function AssessmentPage({ searchParams, hq }: AssessmentPageProps &
   return (
     <div className="space-y-6 min-w-0">
       <h1 className="text-2xl font-semibold">Assessment scores</h1>
+      {hq ? (
+        <ExportMenu
+          csvLabel="Export assessment types CSV"
+          csvHref="/api/v1/exports/assessment.types.csv"
+        />
+      ) : null}
+      {context.success ? (
+        <ExportMenu
+          csvHref={`/api/v1/exports/assessments.csv?${new URLSearchParams(Object.entries(context.data).map(([key, value]) => [key, String(value)]))}`}
+        />
+      ) : (
+        <p>Select a valid assessment context to export.</p>
+      )}
       <form className="flex flex-wrap items-end gap-3">
         <label>
           Campus

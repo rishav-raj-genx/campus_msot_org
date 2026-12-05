@@ -281,6 +281,24 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
+
+  :where(main a):not(:where(p a, .sr-only)) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+  }
+
+  :where(
+    button,
+    summary,
+    input:not([type="hidden"]),
+    select,
+    textarea,
+    label:has(> input[type="checkbox"], > input[type="radio"])
+  ) {
+    min-height: 1.5rem;
+    min-width: 1.5rem;
+  }
 }
 
 /* The legacy app animated every element's colours; keep that only for users who allow motion. */

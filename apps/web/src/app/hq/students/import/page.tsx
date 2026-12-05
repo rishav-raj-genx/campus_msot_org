@@ -39,6 +39,7 @@ export default async function HqStudentImportPage() {
   }
   return (
     <ImportUploadView
+      campusId={selected?.id}
       zone="hq"
       title="Import students · Mirai HQ"
       form={

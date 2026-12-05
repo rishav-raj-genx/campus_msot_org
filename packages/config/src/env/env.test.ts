@@ -8,6 +8,16 @@ const productionEnv = {
   DATABASE_URL: "postgres://app:pw-app-1234@db.example.test:5432/msot",
   DATABASE_URL_MIGRATOR: "postgresql://owner:pw-owner-5678@db.example.test:5432/msot",
   BETTER_AUTH_SECRET: "x".repeat(32),
+  SMTP_HOST: "smtp.example.test",
+  SMTP_PORT: "587",
+  SMTP_USER: "demo",
+  SMTP_PASSWORD: "demo-only",
+  MAIL_FROM: "DEMO <demo@example.test>",
+  GITHUB_OAUTH_CLIENT_ID: "demo",
+  GITHUB_OAUTH_CLIENT_SECRET: "demo",
+  GITHUB_SYNC_TOKEN: "demo",
+  SENTRY_DSN: "https://public@sentry.example.test/1",
+  SENTRY_RELEASE: "demo-test",
 };
 
 function captureError(fn: () => unknown): EnvValidationError {
@@ -23,22 +33,12 @@ function captureError(fn: () => unknown): EnvValidationError {
 describe("loadServerEnv: valid input", () => {
   it("applies dev defaults when nothing is set", () => {
     const env = loadServerEnv({});
-    expect(env).toEqual({
+    expect(env).toMatchObject({
       NODE_ENV: "development",
       APP_BASE_URL: "http://localhost:3000",
-      DATABASE_URL: undefined,
-      DATABASE_URL_MIGRATOR: undefined,
-      TEST_DATABASE_URL: undefined,
-      TEST_DATABASE_URL_MIGRATOR: undefined,
       LOG_LEVEL: "info",
       ENABLE_DEV_ROUTES: false,
       CRON_TIMEZONE: "Asia/Kolkata",
-      BETTER_AUTH_SECRET: undefined,
-      SMTP_HOST: undefined,
-      SMTP_PORT: undefined,
-      SMTP_USER: undefined,
-      SMTP_PASSWORD: undefined,
-      MAIL_FROM: undefined,
     });
   });
 
@@ -80,22 +80,81 @@ describe("loadServerEnv: valid input", () => {
 });
 
 describe("loadServerEnv: missing variables", () => {
+  it.each([
+    "DATABASE_URL",
+    "BETTER_AUTH_SECRET",
+    "APP_BASE_URL",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USER",
+    "SMTP_PASSWORD",
+    "MAIL_FROM",
+    "GITHUB_OAUTH_CLIENT_ID",
+    "GITHUB_OAUTH_CLIENT_SECRET",
+    "SENTRY_DSN",
+    "SENTRY_RELEASE",
+  ] as const)("refuses production without %s", (name) => {
+    const error = captureError(() => loadServerEnv({ ...productionEnv, [name]: "" }));
+    expect(error.message).toBe(`Invalid server environment: ${name}`);
+  });
+
+  it("supports GitHub App credentials and excludes migrator credentials from runtime requirements", () => {
+    const env = loadServerEnv({
+      ...productionEnv,
+      DATABASE_URL_MIGRATOR: "",
+      GITHUB_SYNC_TOKEN: "",
+      GITHUB_APP_ID: "123",
+      GITHUB_APP_INSTALLATION_ID: "456",
+      GITHUB_APP_PRIVATE_KEY: "DEMO-test-only",
+    });
+    expect(env.DATABASE_URL_MIGRATOR).toBeUndefined();
+    expect(env.GITHUB_APP_ID).toBe("123");
+    const error = captureError(() =>
+      loadServerEnv({ ...productionEnv, GITHUB_SYNC_TOKEN: "", GITHUB_APP_ID: "123" }),
+    );
+    expect(error.missing).toEqual(["GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY"]);
+  });
+
+  it("rejects insecure public origins and malformed Sentry configuration without values", () => {
+    const error = captureError(() =>
+      loadServerEnv({
+        ...productionEnv,
+        APP_BASE_URL: "http://campus.example.test",
+        SENTRY_DSN: "https://public:DEMO-secret@sentry.example.test/1",
+        SENTRY_RELEASE: "DEMO private value",
+      }),
+    );
+    expect(error.message).toBe(
+      "Invalid server environment: APP_BASE_URL, SENTRY_DSN, SENTRY_RELEASE",
+    );
+  });
   it("lists every variable that production requires, by name", () => {
     const error = captureError(() => loadServerEnv({ NODE_ENV: "production" }));
     expect(error.missing).toEqual([
       "APP_BASE_URL",
       "BETTER_AUTH_SECRET",
       "DATABASE_URL",
-      "DATABASE_URL_MIGRATOR",
+      "GITHUB_APP_ID",
+      "GITHUB_APP_INSTALLATION_ID",
+      "GITHUB_APP_PRIVATE_KEY",
+      "GITHUB_OAUTH_CLIENT_ID",
+      "GITHUB_OAUTH_CLIENT_SECRET",
+      "MAIL_FROM",
+      "SENTRY_DSN",
+      "SENTRY_RELEASE",
+      "SMTP_HOST",
+      "SMTP_PASSWORD",
+      "SMTP_PORT",
+      "SMTP_USER",
     ]);
     expect(error.invalid).toEqual([]);
-    expect(error.message).toContain("Missing: APP_BASE_URL, BETTER_AUTH_SECRET, DATABASE_URL");
+    expect(error.message).toContain("APP_BASE_URL, BETTER_AUTH_SECRET, DATABASE_URL");
   });
 
   it("reports only what is actually missing", () => {
-    const { DATABASE_URL_MIGRATOR: _omit, ...partial } = productionEnv;
+    const { SENTRY_DSN: _omit, ...partial } = productionEnv;
     const error = captureError(() => loadServerEnv(partial));
-    expect(error.missing).toEqual(["DATABASE_URL_MIGRATOR"]);
+    expect(error.missing).toEqual(["SENTRY_DSN"]);
   });
 });
 

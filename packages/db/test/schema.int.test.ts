@@ -386,6 +386,7 @@ describe("P2-AC-3 audit_log is append-only for the runtime role", () => {
         (sp) => sp.update(auditLog).set({ action: "tampered" }).where(eq(auditLog.id, row!.id)),
         { code: DENIED },
       );
+      expect(await db.select().from(auditLog).where(eq(auditLog.id, row!.id))).toEqual([row]);
     }));
 
   it("denies DELETE and TRUNCATE", () =>
@@ -395,9 +396,22 @@ describe("P2-AC-3 audit_log is append-only for the runtime role", () => {
         code: DENIED,
       });
       await expectPgError(db, (sp) => sp.execute(sql`TRUNCATE audit_log`), { code: DENIED });
+      expect(await db.select().from(auditLog).where(eq(auditLog.id, row!.id))).toEqual([row]);
     }));
 
   it("privileges match: INSERT+SELECT yes, UPDATE/DELETE/TRUNCATE no", async () => {
+    const role = await testDb().execute<{
+      current_user: string;
+      rolsuper: boolean;
+      rolbypassrls: boolean;
+    }>(sql`
+      SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user
+    `);
+    expect(role.rows[0]).toEqual({
+      current_user: "campus_app",
+      rolsuper: false,
+      rolbypassrls: false,
+    });
     const r = await testDb().execute<Record<string, boolean>>(sql`
       SELECT has_table_privilege('campus_app', 'audit_log', 'INSERT')   AS ins,
              has_table_privilege('campus_app', 'audit_log', 'SELECT')   AS sel,
@@ -738,7 +752,7 @@ describe("plan.md §9.1 conventions", () => {
     const { rows } = await testOwnerPool().query<{ t: string }>(
       `SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1`,
     );
-    // Tables delivered through Phase 18.2; automated ingestion remains deferred.
+    // Tables delivered through Phase 23.2; automated ingestion remains deferred.
     expect(rows.map((r) => r.t)).toEqual([
       "academic_profile",
       "academic_session",
@@ -762,6 +776,7 @@ describe("plan.md §9.1 conventions", () => {
       "coding_metrics_history",
       "enrolment",
       "event",
+      "export_job",
       "external_account",
       "field_visibility_override",
       "gh_owner",

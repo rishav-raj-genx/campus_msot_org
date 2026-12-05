@@ -4,6 +4,7 @@ import { ChangePasswordForm, RevokeSessionForm } from "./settings-forms";
 
 import type { Metadata } from "next";
 
+import { OwnDataDownload } from "@/components/exports/own-data-export";
 import { SubmitButton } from "@/components/ui/form";
 import { CheckCircleIcon } from "@/components/ui/icons";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -52,6 +53,7 @@ export default async function SettingsPage({
         <Notice>Your password was changed and your other sessions were signed out.</Notice>
       ) : null}
 
+      <OwnDataDownload />
       <section aria-labelledby="sessions-heading" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

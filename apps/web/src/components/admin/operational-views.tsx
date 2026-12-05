@@ -15,6 +15,7 @@ import {
   type FollowupQuery,
 } from "@campus-msot/core/list";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { formatAbsolute } from "@/lib/format-time";
 
 interface FollowupRowsProps {
@@ -124,9 +125,10 @@ export function FollowupView({ data, query, batches, reasonCodes }: FollowupView
         <p>
           {data.total} {data.total === 1 ? "student needs" : "students need"} follow-up.
         </p>
-        <a className="text-accent-text underline" href={`/api/v1/exports/followup.csv?${params}`}>
-          Export follow-up CSV
-        </a>
+        <ExportMenu
+          csvHref={`/api/v1/exports/followup.csv?${params}`}
+          csvLabel="Export follow-up CSV"
+        />
       </div>
       <FollowupRows rows={data.rows} />
       <nav aria-label="Follow-up pages" className="flex gap-4">
@@ -149,6 +151,7 @@ export function TeamView({ rows }: TeamViewProps) {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Campus team</h1>
+      <ExportMenu csvHref="/api/v1/exports/team.csv" />
       <p>Active campus-admin grants. Assignments are managed by Mirai HQ.</p>
       {rows.length ? (
         <div className="overflow-x-auto">
@@ -279,9 +282,7 @@ export function AuditView({ data, query, hq = false, campuses = [], error }: Aud
         <p>
           {data.total} {data.total === 1 ? "audit entry" : "audit entries"}.
         </p>
-        <a className="text-accent-text underline" href={`/api/v1/exports/audit.csv?${params}`}>
-          Export audit CSV
-        </a>
+        <ExportMenu csvHref={`/api/v1/exports/audit.csv?${params}`} csvLabel="Export audit CSV" />
       </div>
       {data.rows.length ? (
         <ol className="space-y-4" aria-label="Audit entries">

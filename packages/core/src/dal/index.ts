@@ -15,12 +15,16 @@ import {
 } from "@campus-msot/db";
 
 import { ForbiddenError, NotFoundError, project, type Scope } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { getSetting } from "../settings";
 
 export * from "./leaderboard";
 export * from "./campus-overview";
 export * from "./campus-operations";
 export * from "./audit-feed";
+export * from "./analytics-scope";
+export * from "./hq-comparison";
+export * from "./reports";
 export * from "./coding-detail";
 
 export type DalExecutor = Executor;
@@ -52,15 +56,17 @@ export async function countStudents(
  * not exist or belongs to another campus (DS-1).
  */
 export async function getStudentById(scope: Scope, id: string, db: Executor = getDb()) {
-  assertValidScope(scope);
-  const [row, hqAudiences] = await Promise.all([
-    getCampusStudent(db, { campusIds: scope.campusIds, id }),
-    getSetting(db, "privacy.fieldAudience"),
-  ]);
-  if (!row) {
-    throw new NotFoundError("Student not found.");
-  }
-  return project(row, "student", scope.audience, { hqAudiences });
+  return auditedRead(scope, id, db, async () => {
+    assertValidScope(scope);
+    const [row, hqAudiences] = await Promise.all([
+      getCampusStudent(db, { campusIds: scope.campusIds, id }),
+      getSetting(db, "privacy.fieldAudience"),
+    ]);
+    if (!row) {
+      throw new NotFoundError("Student not found.");
+    }
+    return project(row, "student", scope.audience, { hqAudiences });
+  });
 }
 
 /** List batches inside `scope`. */

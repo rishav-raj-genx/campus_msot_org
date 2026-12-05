@@ -109,9 +109,17 @@ export interface DemoStudent {
 
 const pad = (n: number) => n.toString().padStart(3, "0");
 
-/** Deterministic student N (1…300): same input, same row, on every run. */
-export function demoStudent(n: number): DemoStudent {
-  const batchIndex = Math.floor((n - 1) / DEMO_STUDENTS_PER_BATCH);
+/** Deterministic student N in the chosen DEMO size (default 300). */
+export function demoStudent(n: number, studentsPerBatch = DEMO_STUDENTS_PER_BATCH): DemoStudent {
+  if (
+    !Number.isInteger(n) ||
+    n < 1 ||
+    !Number.isInteger(studentsPerBatch) ||
+    studentsPerBatch < 1 ||
+    n > studentsPerBatch * DEMO_BATCHES.length
+  )
+    throw new RangeError("Invalid DEMO student index or batch size.");
+  const batchIndex = Math.floor((n - 1) / studentsPerBatch);
   const nnn = pad(n);
   const handle = `msot-demo-${nnn}`;
   const filled = n % 2 === 0; // about half have an "About" section

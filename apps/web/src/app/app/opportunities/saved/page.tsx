@@ -15,7 +15,7 @@ export default async function Page() {
   if (!access.allowed) return null;
   const rows = await loadSavedOpportunityList(access.data.viewer);
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6">
+    <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6">
       <Link className="text-sm underline" href="/app/opportunities">
         ← Opportunities
       </Link>
@@ -34,6 +34,6 @@ export default async function Page() {
       ) : (
         <p>No saved opportunities yet.</p>
       )}
-    </main>
+    </div>
   );
 }

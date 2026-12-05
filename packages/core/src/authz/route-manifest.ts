@@ -1,3 +1,5 @@
+import { ROUTE_EXPORT_LISTS } from "../exports/coverage";
+
 import type { Module } from "./types";
 
 export type RouteZone =
@@ -11,13 +13,94 @@ export interface RouteManifestEntry {
   readonly module: Module;
   /** File path relative to `apps/web/src/app` for filesystem sync checks, when backed by a page/route file. */
   readonly appFile?: string;
+  readonly exportLists?: readonly string[];
 }
 
 /**
  * Canonical manifest of every public page, reserved practice redirect, private zone route, and
  * API endpoint in the application. Every route here MUST have a matching row in `authz.matrix.ts`.
  */
-export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
+const BASE_ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
+  {
+    key: "api.exports.options",
+    pattern: "/api/v1/exports/[list]/options",
+    samplePath: "/api/v1/exports/students/options",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/exports/[list]/options/route.ts",
+  },
+  {
+    key: "api.exports.own",
+    pattern: "/api/v1/me/export",
+    samplePath: "/api/v1/me/export",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/me/export/route.ts",
+  },
+  {
+    key: "api.exports.pdf",
+    pattern: "/api/v1/exports/[list]/pdf",
+    samplePath: "/api/v1/exports/students/pdf",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/exports/[list]/pdf/route.ts",
+  },
+  {
+    key: "api.exports.status",
+    pattern: "/api/v1/exports/status/[id]",
+    samplePath: "/api/v1/exports/status/01900000-0000-7000-8000-000000000001",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/exports/status/[id]/route.ts",
+  },
+  {
+    key: "api.exports.download",
+    pattern: "/api/v1/exports/download/[id]",
+    samplePath: "/api/v1/exports/download/01900000-0000-7000-8000-000000000001",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/exports/download/[id]/route.ts",
+  },
+  {
+    key: "api.exports.notices",
+    pattern: "/api/v1/exports/notifications",
+    samplePath: "/api/v1/exports/notifications",
+    zone: "api",
+    module: "exports",
+    appFile: "api/v1/exports/notifications/route.ts",
+  },
+  {
+    key: "route.hq.reports",
+    pattern: "/hq/reports",
+    samplePath: "/hq/reports",
+    zone: "hq",
+    module: "reports",
+    appFile: "hq/reports/page.tsx",
+  },
+  {
+    key: "route.hq.report",
+    pattern: "/hq/reports/[key]",
+    samplePath: "/hq/reports/readiness",
+    zone: "hq",
+    module: "reports",
+    appFile: "hq/reports/[key]/page.tsx",
+  },
+  {
+    key: "route.admin.reports",
+    pattern: "/admin/reports",
+    samplePath: "/admin/reports",
+    zone: "admin",
+    module: "reports",
+    appFile: "admin/reports/page.tsx",
+  },
+  {
+    key: "route.admin.report",
+    pattern: "/admin/reports/[key]",
+    samplePath: "/admin/reports/readiness",
+    zone: "admin",
+    module: "reports",
+    appFile: "admin/reports/[key]/page.tsx",
+  },
   {
     key: "route.admin.followup",
     pattern: "/admin/followup",
@@ -905,6 +988,14 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
 
   // API endpoints
   {
+    key: "route.api.ready",
+    pattern: "/api/ready",
+    samplePath: "/api/ready",
+    zone: "api",
+    module: "public",
+    appFile: "api/ready/route.ts",
+  },
+  {
     key: "route.api.health",
     pattern: "/api/health",
     samplePath: "/api/health",
@@ -945,6 +1036,11 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     appFile: "api/v1/exports/[list]/route.ts",
   },
 ] as const;
+
+export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = BASE_ROUTE_MANIFEST.map((route) => ({
+  ...route,
+  exportLists: ROUTE_EXPORT_LISTS[route.key],
+}));
 
 export function getRouteManifestKeys(): readonly string[] {
   return ROUTE_MANIFEST.map((entry) => entry.key);

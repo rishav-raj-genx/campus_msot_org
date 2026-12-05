@@ -198,6 +198,18 @@ export const ACADEMIC_FORBIDDEN_KEYS: Readonly<Record<Audience, readonly string[
 };
 
 export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
+  ...["route.hq.reports", "route.hq.report"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "reports" as const,
+    outcomes: HQ_ROUTE_OUTCOMES,
+  })),
+  ...["route.admin.reports", "route.admin.report"].map((key) => ({
+    key,
+    kind: "route" as const,
+    module: "reports" as const,
+    outcomes: ADMIN_ROUTE_OUTCOMES,
+  })),
   {
     key: "route.admin.followup",
     kind: "route",
@@ -956,6 +968,7 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
   },
 
   // ── API endpoints ──────────────────────────────────────────────────────────────────────────────
+  { key: "route.api.ready", kind: "route", module: "public", outcomes: PUBLIC_ALLOW_ALL },
   {
     key: "route.api.health",
     kind: "route",
@@ -1037,6 +1050,53 @@ export const AUTHZ_MATRIX: readonly AuthzMatrixRow[] = [
     outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
     notes:
       "Students and anonymous denied; campus admins export own campus + audience columns; HQ exports all/filtered.",
+  },
+  {
+    key: "api.exports.options",
+    kind: "route",
+    module: "exports",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  },
+  {
+    key: "api.exports.own",
+    kind: "route",
+    module: "exports",
+    outcomes: {
+      ...outcomesForAll("deny"),
+      stuG1: "allow",
+      stuG2: "allow",
+      stuG3: "allow",
+      stuJ1: "allow",
+      presG: "allow",
+    },
+    notes:
+      "Only a linked active student exports their own data; grants do not allow another student's export.",
+  },
+  {
+    key: "api.exports.pdf",
+    kind: "route",
+    module: "exports",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  },
+  {
+    key: "api.exports.notices",
+    kind: "route",
+    module: "exports",
+    outcomes: STUDENT_ADMIN_AND_HQ_OUTCOMES,
+  },
+  {
+    key: "api.exports.status",
+    kind: "route",
+    module: "exports",
+    outcomes: { ...outcomesForAll("404"), anon: "deny", caG: "allow" },
+    notes: "Requester-only; even HQ cannot read another user's job.",
+  },
+  {
+    key: "api.exports.download",
+    kind: "route",
+    module: "exports",
+    outcomes: { ...outcomesForAll("404"), anon: "deny", caG: "allow" },
+    notes: "Requester-only; even HQ cannot download another user's PDF.",
   },
 
   // ── Phase 4 Server Actions ─────────────────────────────────────────────────────────────────────

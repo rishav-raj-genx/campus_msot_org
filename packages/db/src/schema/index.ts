@@ -18,3 +18,4 @@ export * from "./opportunities";
 export * from "./clubs";
 export * from "./events";
 export * from "./landing";
+export * from "./exports";

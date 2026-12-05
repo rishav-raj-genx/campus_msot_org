@@ -41,10 +41,8 @@ export const user = pgTable(
 );
 
 /**
- * Database sessions. `token` is Better Auth's random session token (32 chars). The browser cookie
- * carries `token.HMAC(BETTER_AUTH_SECRET)`, and Better Auth verifies that signature before looking
- * the token up, so a copy of this table alone cannot be replayed as a cookie (see the Phase 4
- * decision log: Better Auth 1.7 has no option to store only a hash of the token).
+ * Database sessions store only a prefixed SHA-256 token digest. The auth adapter hashes incoming
+ * random tokens; the browser retains the original HMAC-signed token. Digests cannot authenticate.
  */
 export const session = pgTable(
   "session",

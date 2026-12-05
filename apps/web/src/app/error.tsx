@@ -1,5 +1,8 @@
 "use client";
 
+import { captureException } from "@sentry/browser";
+import { useEffect } from "react";
+
 import { ErrorState } from "@/components/ui/error-state";
 
 /**
@@ -8,6 +11,9 @@ import { ErrorState } from "@/components/ui/error-state";
  * raw message is never shown.
  */
 export default function RouteError({ error, retry }: { error: unknown; retry: () => void }) {
+  useEffect(() => {
+    captureException(error);
+  }, [error]);
   const digest =
     error instanceof Error && "digest" in error && typeof error.digest === "string"
       ? error.digest

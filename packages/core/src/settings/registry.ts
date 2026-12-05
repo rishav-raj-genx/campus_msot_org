@@ -41,6 +41,13 @@ function define<S extends z.ZodType>(definition: SettingDefinition<S>): SettingD
 }
 
 export const SETTINGS = {
+  "retention.deactivatedContactYears": define({
+    schema: positiveInt(100),
+    default: 2,
+    description:
+      "Years after deactivation before clearing contact fields; pending OQ-24 legal approval (§10.6).",
+    consumer: "Phase 24 (daily retention purge)",
+  }),
   "assessments.campusAdminEntry": define({
     schema: z.boolean(),
     default: true,

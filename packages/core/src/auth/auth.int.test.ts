@@ -3,9 +3,10 @@
  * database inside a rolled-back transaction, so nothing persists. Requests go through
  * `auth.handler`, exactly as /api/auth/* does in the web app.
  */
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { schema, type Executor } from "@campus-msot/db";
@@ -15,6 +16,7 @@ import { withRollback } from "@campus-msot/db/test-harness";
 import { createLogger } from "../log";
 import { createAuth, hashIpAddress, type Auth } from "./instance";
 import { DISABLED_AUTH_PATHS, SESSION_POLICY } from "./policy";
+import { hashSessionToken } from "./session-adapter";
 import { revokeAllSessionsForUser, revokeSession, touchSessionActivity } from "./sessions";
 
 const BASE_URL = "http://localhost:3000";
@@ -129,6 +131,8 @@ describe("email and password sign-in (test-created user)", () => {
       // The cookie carries the token plus an HMAC signature, not the bare stored token.
       const cookie = sessionCookie(response);
       expect(decodeURIComponent(cookie.split("=")[1]!)).not.toBe(row!.token);
+      const raw = decodeURIComponent(cookie.split("=")[1]!).split(".")[0]!;
+      expect(row!.token).toBe(hashSessionToken(raw));
 
       const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
       expect(session?.user.id).toBe(u.id);
@@ -162,6 +166,180 @@ describe("email and password sign-in (test-created user)", () => {
         .from(schema.session)
         .where(eq(schema.session.userId, u.id));
       expect(sessions).toEqual([]);
+    }));
+});
+
+describe("hashed session storage (Phase 24 audit)", () => {
+  function signedCookie(token: string): string {
+    const signature = createHmac("sha256", SECRET).update(token).digest("base64");
+    return `msot.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+  }
+
+  function totp(secret: string): string {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const bits = [...secret]
+      .map((character) => {
+        const value = alphabet.indexOf(character);
+        if (value < 0) throw new Error("Invalid test TOTP key.");
+        return value.toString(2).padStart(5, "0");
+      })
+      .join("");
+    const groups = bits.match(/.{8}/g);
+    if (!groups) throw new Error("Missing test TOTP key.");
+    const key = Buffer.from(groups.map((group) => Number.parseInt(group, 2)));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+    const digest = createHmac("sha1", key).update(counter).digest();
+    return ((digest.readUInt32BE(digest[digest.length - 1]! & 15) & 0x7fffffff) % 1_000_000)
+      .toString()
+      .padStart(6, "0");
+  }
+
+  it("MFA enrollment revokes every earlier session and retains only the verified replacement", () =>
+    withRollback(async (db) => {
+      const auth = authFor(db);
+      const user = await userWithPassword(db, auth);
+      await db.insert(schema.roleAssignment).values({ userId: user.id, role: "super_admin" });
+      const first = sessionCookie(await signIn(auth, user.email));
+      const second = sessionCookie(await signIn(auth, user.email));
+      const headers = new Headers({ cookie: first });
+      const setup = await auth.api.enableTwoFactor({ headers, body: { password: PASSWORD } });
+      if (setup.method !== "totp") throw new Error("Expected TOTP enrollment.");
+      const secret = new URL(setup.totpURI).searchParams.get("secret");
+      if (!secret) throw new Error("Missing test TOTP setup key.");
+      const verified = await auth.api.verifyTOTP({
+        headers,
+        body: { code: totp(secret) },
+        asResponse: true,
+      });
+      expect(verified.status).toBe(200);
+      const replacement = sessionCookie(verified);
+      expect(await auth.api.getSession({ headers: new Headers({ cookie: first }) })).toBeNull();
+      expect(await auth.api.getSession({ headers: new Headers({ cookie: second }) })).toBeNull();
+      expect(
+        await auth.api.getSession({
+          headers: new Headers({ cookie: replacement }),
+        }),
+      ).not.toBeNull();
+      const rows = await db.select().from(schema.session).where(eq(schema.session.userId, user.id));
+      expect(rows).toHaveLength(1);
+      const replacementToken = decodeURIComponent(replacement.split("=")[1]!).split(".")[0]!;
+      expect(rows[0]!.token).toBe(hashSessionToken(replacementToken));
+      const audits = await db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.entityId, user.id));
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({
+        actorUserId: user.id,
+        actorRoles: ["super_admin"],
+        action: "auth.sessions_revoked",
+        entityType: "user",
+        meta: { reason: "mfa_enrolled", revoked: 2 },
+      });
+    }));
+
+  it("rejects a correctly signed stored digest/reference, refreshes the raw cookie, and signs out", () =>
+    withRollback(async (db) => {
+      const auth = authFor(db);
+      const user = await userWithPassword(db, auth);
+      const cookie = sessionCookie(await signIn(auth, user.email));
+      const raw = decodeURIComponent(cookie.split("=")[1]!).split(".")[0]!;
+      const headers = new Headers({ cookie });
+      const session = await auth.api.getSession({ headers });
+      expect(session?.session.token).toBe(raw);
+      expect(
+        await auth.api.getSession({ headers: new Headers({ cookie: signedCookie(raw) }) }),
+      ).not.toBeNull();
+      const [stored] = await db
+        .select()
+        .from(schema.session)
+        .where(eq(schema.session.id, session!.session.id));
+      for (const value of [stored!.token, `session-ref:${stored!.token}`]) {
+        expect(
+          await auth.api.getSession({ headers: new Headers({ cookie: signedCookie(value) }) }),
+        ).toBeNull();
+      }
+      // Force a rolling refresh without changing the browser's token.
+      await db
+        .update(schema.session)
+        .set({
+          expiresAt: new Date(Date.now() + 60_000),
+          updatedAt: new Date(Date.now() - SESSION_POLICY.updateAgeSec * 1000 - 60_000),
+        })
+        .where(eq(schema.session.id, stored!.id));
+      const refreshed = await auth.handler(
+        new Request(`${BASE_URL}/api/auth/get-session`, { headers }),
+      );
+      expect(refreshed.status).toBe(200);
+      const refreshedCookie = sessionCookie(refreshed);
+      expect(decodeURIComponent(refreshedCookie.split("=")[1]!).split(".")[0]).toBe(raw);
+      const [after] = await db
+        .select()
+        .from(schema.session)
+        .where(eq(schema.session.id, stored!.id));
+      expect(after!.token).toBe(hashSessionToken(raw));
+      expect(after!.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * 86_400_000);
+      expect((await auth.handler(post("/sign-out", {}, { cookie: refreshedCookie }))).status).toBe(
+        200,
+      );
+      expect(await auth.api.getSession({ headers })).toBeNull();
+    }));
+
+  it("lists revocation references, preserves the current device, and refuses foreign references", () =>
+    withRollback(async (db) => {
+      const auth = authFor(db);
+      const user = await userWithPassword(db, auth);
+      const foreign = await userWithPassword(db, auth);
+      const currentCookie = sessionCookie(await signIn(auth, user.email));
+      const otherCookie = sessionCookie(await signIn(auth, user.email));
+      const foreignCookie = sessionCookie(await signIn(auth, foreign.email));
+      const headers = new Headers({ cookie: currentCookie });
+      const sessions = await auth.api.listSessions({ headers });
+      expect(sessions).toHaveLength(2);
+      const reference = sessions.find((session) => session.token.startsWith("session-ref:"))!.token;
+      const [foreignRow] = await db
+        .select()
+        .from(schema.session)
+        .where(eq(schema.session.userId, foreign.id));
+      await auth.api.revokeSession({
+        headers,
+        body: { token: `session-ref:${foreignRow!.token}` },
+      });
+      expect(
+        await auth.api.getSession({ headers: new Headers({ cookie: foreignCookie }) }),
+      ).not.toBeNull();
+      await auth.api.revokeSession({ headers, body: { token: reference } });
+      expect(
+        await auth.api.getSession({ headers: new Headers({ cookie: otherCookie }) }),
+      ).toBeNull();
+      const anotherCookie = sessionCookie(await signIn(auth, user.email));
+      await auth.api.revokeOtherSessions({ headers });
+      expect(await auth.api.getSession({ headers })).not.toBeNull();
+      expect(
+        await auth.api.getSession({ headers: new Headers({ cookie: anotherCookie }) }),
+      ).toBeNull();
+    }));
+
+  it("backfills legacy sessions once and preserves their signed cookies", () =>
+    withRollback(async (db) => {
+      const auth = authFor(db);
+      const user = await userWithPassword(db, auth);
+      const cookie = sessionCookie(await signIn(auth, user.email));
+      const raw = decodeURIComponent(cookie.split("=")[1]!).split(".")[0]!;
+      await db.update(schema.session).set({ token: raw }).where(eq(schema.session.userId, user.id));
+      const migration = await readFile(
+        new URL("../../../db/migrations/0039_session_token_digests.sql", import.meta.url),
+        "utf8",
+      );
+      await db.execute(sql.raw(migration));
+      await db.execute(sql.raw(migration));
+      expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).not.toBeNull();
+      const [row] = await db
+        .select()
+        .from(schema.session)
+        .where(eq(schema.session.userId, user.id));
+      expect(row!.token).toBe(hashSessionToken(raw));
     }));
 });
 

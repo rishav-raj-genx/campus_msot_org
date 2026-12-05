@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { can, ForbiddenError, NotFoundError, scopeFor } from "@campus-msot/core/authz";
+import {
+  auditReadDenial,
+  can,
+  ForbiddenError,
+  NotFoundError,
+  scopeFor,
+} from "@campus-msot/core/authz";
 import { getOssDetail, listOssLeaderboard, OSS_LEADERBOARD_LIST } from "@campus-msot/core/oss";
 
 import { OssDetailView, OssLeaderboard, OssSummary } from "./views";
@@ -9,6 +15,7 @@ import { OssDetailView, OssLeaderboard, OssSummary } from "./views";
 import type { AuthenticatedViewer } from "@campus-msot/core/authz";
 import type { SearchParamsInput } from "@campus-msot/core/list";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { loadOssPage } from "@/lib/oss-page";
@@ -63,18 +70,14 @@ export async function OssPageContent({
         </div>
         {zone !== "app" ? (
           <div className="flex flex-wrap gap-2">
-            <a
-              className={buttonClasses("secondary", "sm")}
-              href={`/api/v1/exports/oss.leaderboard.csv?${exportParams}`}
-            >
-              Export leaderboard CSV
-            </a>
-            <a
-              className={buttonClasses("secondary", "sm")}
-              href={`/api/v1/exports/oss.prs.csv?${exportParams}`}
-            >
-              Export PR CSV
-            </a>
+            <ExportMenu
+              csvHref={`/api/v1/exports/oss.leaderboard.csv?${exportParams}`}
+              csvLabel="Export leaderboard CSV"
+            />
+            <ExportMenu
+              csvHref={`/api/v1/exports/oss.prs.csv?${exportParams}`}
+              csvLabel="Export PR CSV"
+            />
             {zone === "hq" ? (
               <Link href="/hq/settings/oss" className={buttonClasses("secondary", "sm")}>
                 OSS policy
@@ -245,7 +248,10 @@ export async function OssHandleContent({
   const scope = await scopeFor(viewer, "open_source", "read");
   const rows = await listOssLeaderboard(scope);
   const row = rows.find((row) => row.handle.toLowerCase() === handle.toLowerCase());
-  if (!row) notFound();
+  if (!row) {
+    await auditReadDenial(scope, handle);
+    notFound();
+  }
   let data: Awaited<ReturnType<typeof getOssDetail>>;
   try {
     data = await getOssDetail(scope, row.studentId);
@@ -259,6 +265,9 @@ export async function OssHandleContent({
         Back to Open Source
       </Link>
       <h1 className="text-2xl font-semibold">{row.name} · Open Source</h1>
+      {zone !== "app" ? (
+        <ExportMenu csvHref={`/api/v1/exports/oss.prs.csv?studentId=${row.studentId}`} />
+      ) : null}
       <OssDetailView data={data} zone={zone === "app" ? undefined : zone} />
     </div>
   );

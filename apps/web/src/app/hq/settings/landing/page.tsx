@@ -5,6 +5,7 @@ import { listAdminLandingCards } from "@campus-msot/core/landing";
 
 import type { Metadata } from "next";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { LandingCardsManager } from "@/components/landing/landing-cards-manager";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
@@ -46,6 +47,7 @@ export default async function HqLandingSettingsPage() {
         </p>
       </div>
 
+      <ExportMenu csvHref="/api/v1/exports/landing.cards.csv" />
       <LandingCardsManager cards={cards} />
     </div>
   );

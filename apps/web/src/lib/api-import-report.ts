@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { requireFreshAuth } from "@campus-msot/core/auth";
 import {
   can,
   ForbiddenError,
@@ -46,6 +47,7 @@ async function reportPolicy(
   const jobId = parseJobId(new URL(ctx.request.url));
   if (!jobId) throw new NotFoundError("Import not found.");
   const scope = await ctx.scopeFor("imports", "read");
+  requireFreshAuth(viewer.session, 15);
   return { scope, jobId };
 }
 
@@ -68,6 +70,7 @@ export const handleGetImportReport = routeHandler(
         const audit = AUDIT_BY_RESPONSE.get(result);
         return {
           list_key: "imports.report",
+          format: "csv",
           filters: { jobId: policy.jobId },
           row_count: audit?.rowCount ?? 0,
           columns: audit?.columns ?? [],

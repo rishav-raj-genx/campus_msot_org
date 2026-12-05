@@ -4,7 +4,7 @@
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { AUTH_SECRET_MIN_LENGTH, loadServerEnv } from "@campus-msot/config/env";
 import { getDb, newId, schema, type Executor } from "@campus-msot/db";
 
+import { writeAudit } from "../audit";
 import { createLogger, redact, type Logger } from "../log";
 import {
   getMailer,
@@ -22,6 +23,7 @@ import {
   type Mailer,
 } from "../mail";
 import { consume, hashRateLimitKey } from "../ratelimit";
+import { getActiveGrantsForUser } from "./mfa";
 import {
   AUTH_APP_NAME,
   DISABLED_AUTH_PATHS,
@@ -30,6 +32,8 @@ import {
   SESSION_POLICY,
 } from "./policy";
 import { loadAuthRateLimits } from "./rate-limit-settings";
+import { hashedSessionAdapter } from "./session-adapter";
+import { revokeAllSessionsForUser } from "./sessions";
 
 export interface CreateAuthOptions {
   /** Database (or transaction, in tests) Better Auth reads and writes. */
@@ -67,6 +71,12 @@ export function hashIpAddress(secret: string, ip: string): string {
 
 /** Extract a validated IPv4/IPv6 client address from request headers, falling back to `"local"`. */
 export function extractClientIp(source?: Headers | Request | null): string {
+  const configured = process.env.AUTH_TRUST_PROXY_HEADERS;
+  const trusted =
+    configured === "true" ||
+    configured === "1" ||
+    ((configured === undefined || configured === "") && process.env.NODE_ENV !== "production");
+  if (!trusted) return "local";
   const headers = source instanceof Request ? source.headers : source;
   if (!headers) return "local";
   const realIp = headers.get("x-real-ip")?.trim();
@@ -139,16 +149,19 @@ export function createAuth(options: CreateAuthOptions) {
     baseURL: normalizedBaseUrl,
     basePath: "/api/auth",
     secret,
-    database: drizzleAdapter(db, {
-      provider: "pg",
-      schema: {
-        user: schema.user,
-        session: schema.session,
-        account: schema.account,
-        verification: schema.verification,
-        twoFactor: schema.twoFactor,
-      },
-    }),
+    database: (authOptions: BetterAuthOptions) =>
+      hashedSessionAdapter(
+        drizzleAdapter(db, {
+          provider: "pg",
+          schema: {
+            user: schema.user,
+            session: schema.session,
+            account: schema.account,
+            verification: schema.verification,
+            twoFactor: schema.twoFactor,
+          },
+        })(authOptions),
+      ),
     // G15: never send usage data to Better Auth's telemetry endpoint (also refused in the env loader).
     telemetry: { enabled: false },
     logger: betterAuthLogger(logger),
@@ -318,6 +331,40 @@ export function createAuth(options: CreateAuthOptions) {
     disabledPaths: [...DISABLED_AUTH_PATHS],
 
     databaseHooks: {
+      user: {
+        update: {
+          async before(data, context) {
+            const previous = context?.context.session;
+            if (
+              context?.path === "/two-factor/verify-totp" &&
+              data.twoFactorEnabled === true &&
+              previous?.user.twoFactorEnabled === false
+            ) {
+              // Revoke before publishing enrollment, so older sessions cannot inherit MFA access.
+              const userId = previous.user.id;
+              const revoked = await revokeAllSessionsForUser(db, userId);
+              const grants = await getActiveGrantsForUser(db, userId);
+              await writeAudit(
+                {
+                  actor: {
+                    kind: "user",
+                    userId,
+                    roles: grants.map((grant) =>
+                      grant.role === "campus_admin" ? `${grant.role}:${grant.title}` : grant.role,
+                    ),
+                  },
+                  action: "auth.sessions_revoked",
+                  entityType: "user",
+                  entityId: userId,
+                  meta: { reason: "mfa_enrolled", revoked },
+                },
+                db,
+              );
+            }
+            return { data };
+          },
+        },
+      },
       session: {
         create: {
           async before(session) {

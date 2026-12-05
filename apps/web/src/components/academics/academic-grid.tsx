@@ -36,6 +36,8 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
   const [pending, startTransition] = useTransition();
   const [history, setHistory] = useState<{ name: string; rows: History } | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
+  const gridRegion = useRef<HTMLDivElement>(null);
   const columns = ACADEMIC_COLUMNS[context.view];
   const changed = base.flatMap((row, i) =>
     columns.flatMap(({ key, label }) =>
@@ -71,7 +73,6 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
       ArrowLeft: -1,
       ArrowRight: 1,
       Enter: event.shiftKey ? -count : count,
-      Tab: event.shiftKey ? -1 : 1,
     };
     const step = offset[event.key];
     if (step === undefined) return;
@@ -171,14 +172,15 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
         </a>
       )}
       <div
-        className="max-w-full overflow-auto rounded border border-border-subtle"
+        ref={gridRegion}
+        className="max-w-full sm:overflow-auto sm:rounded sm:border sm:border-border-subtle"
         tabIndex={0}
         role="region"
         aria-label="Scrollable marks table"
       >
-        <table className="w-full border-collapse text-sm">
+        <table className="block w-full border-collapse text-sm sm:table">
           <caption className="sr-only">Academic marks for the selected batch</caption>
-          <thead>
+          <thead className="sr-only sm:not-sr-only">
             <tr>
               <th className="sticky left-0 z-10 bg-surface-raised p-3 text-left">Roll / Name</th>
               {columns.map((c) => (
@@ -189,12 +191,15 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
               <th className="p-3">History</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="grid gap-3 sm:table-row-group">
             {base.map((row, i) => (
-              <tr key={row.studentId}>
+              <tr
+                key={row.studentId}
+                className="grid rounded-card border border-border-subtle p-3 sm:table-row sm:border-0 sm:p-0"
+              >
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 max-w-40 bg-surface-raised p-3 text-left"
+                  className="bg-surface-raised p-3 text-left break-words sm:sticky sm:left-0 sm:z-10 sm:max-w-40"
                 >
                   <span className="block">{row.rollNo}</span>
                   <span className="block font-normal">{row.name}</span>
@@ -204,13 +209,14 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
                   const dirty =
                     canonicalAcademicValue(c.key, values[i]?.[c.key] ?? "") !== row.values[c.key];
                   return (
-                    <td key={c.key} className="border-t p-2">
+                    <td key={c.key} className="min-w-0 border-t p-2">
+                      <span className="mb-1 block font-medium sm:hidden">{c.label}</span>
                       <input
                         ref={(el) => {
                           if (el) inputs.current.set(`${i}:${j}`, el);
                           else inputs.current.delete(`${i}:${j}`);
                         }}
-                        className={`w-32 rounded border p-2 ${dirty ? "border-primary bg-surface-sunken" : "border-border-subtle"}`}
+                        className={`w-full rounded border p-2 sm:w-32 ${dirty ? "border-primary bg-surface-sunken" : "border-border-strong"}`}
                         aria-label={`${row.rollNo} ${c.label}`}
                         aria-invalid={!!error}
                         aria-describedby={error ? `error-${i}-${j}` : undefined}
@@ -251,6 +257,7 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
       </div>
       {!base.length && <p>No students in this batch.</p>}
       <button
+        ref={reviewTrigger}
         type="button"
         className="rounded bg-primary-solid px-4 py-2 text-on-primary disabled:opacity-50"
         disabled={!changed.length || invalid || pending}
@@ -261,6 +268,12 @@ export function AcademicGrid({ context, rows }: AcademicGridProps) {
       <Modal
         open={review}
         onOpenChange={setReview}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (reviewTrigger.current && !reviewTrigger.current.disabled)
+            reviewTrigger.current.focus();
+          else gridRegion.current?.focus();
+        }}
         title="Review academic changes"
         description="Save all changes in one transaction."
         footer={

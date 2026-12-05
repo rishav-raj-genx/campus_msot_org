@@ -158,7 +158,9 @@ test.describe("session management (Prompt 6.4)", () => {
       // Revoke the other device: its very next request is signed out.
       await otherRow.getByRole("button", { name: /Sign out Firefox on Windows/ }).click();
       await expect(page).toHaveURL(/\/app\/me\/settings\?revoked=1$/);
-      await expect(page.getByRole("status")).toContainText("That session has been signed out");
+      await expect(
+        page.getByRole("status").filter({ hasText: "That session has been signed out" }),
+      ).toContainText("That session has been signed out");
       await expect(page.getByTestId("session-row")).toHaveCount(1);
       await expectSignedOut(other.page);
 

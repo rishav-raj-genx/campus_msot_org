@@ -10,6 +10,7 @@ import {
 } from "@campus-msot/db";
 
 import { ForbiddenError, NotFoundError, project, type EntityKey, type Scope } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal/index";
 import {
   getHqFieldAudiences,
@@ -351,44 +352,46 @@ export async function listOssLeaderboard(
   });
 }
 export async function getOssDetail(scope: Scope, studentId: string, db: Executor = getDb()) {
-  const subject = await scopedOssStudent(scope, studentId, db);
-  if (scope.audience === "members" && scope.ownStudentId !== studentId) throw new NotFoundError();
-  const [account] = await db
-    .select()
-    .from(externalAccount)
-    .where(
-      and(
-        eq(externalAccount.studentId, studentId),
-        eq(externalAccount.platform, "github"),
-        eq(externalAccount.active, true),
-      ),
-    )
-    .limit(1);
-  const [current] = await db
-    .select()
-    .from(metrics)
-    .where(eq(metrics.studentId, studentId))
-    .limit(1);
-  const [activity] = await db
-    .select()
-    .from(githubActivityCurrent)
-    .where(eq(githubActivityCurrent.studentId, studentId))
-    .limit(1);
-  const [sync] = account
-    ? await db
-        .select()
-        .from(platformSyncState)
-        .where(eq(platformSyncState.externalAccountId, account.id))
-        .limit(1)
-    : [];
-  return {
-    subject,
-    account: account ?? null,
-    metrics: current ?? null,
-    activity: activity ?? null,
-    sync: sync ?? null,
-    prs: await rawStudentPrs(db, studentId),
-  };
+  return auditedRead(scope, studentId, db, async () => {
+    const subject = await scopedOssStudent(scope, studentId, db);
+    if (scope.audience === "members" && scope.ownStudentId !== studentId) throw new NotFoundError();
+    const [account] = await db
+      .select()
+      .from(externalAccount)
+      .where(
+        and(
+          eq(externalAccount.studentId, studentId),
+          eq(externalAccount.platform, "github"),
+          eq(externalAccount.active, true),
+        ),
+      )
+      .limit(1);
+    const [current] = await db
+      .select()
+      .from(metrics)
+      .where(eq(metrics.studentId, studentId))
+      .limit(1);
+    const [activity] = await db
+      .select()
+      .from(githubActivityCurrent)
+      .where(eq(githubActivityCurrent.studentId, studentId))
+      .limit(1);
+    const [sync] = account
+      ? await db
+          .select()
+          .from(platformSyncState)
+          .where(eq(platformSyncState.externalAccountId, account.id))
+          .limit(1)
+      : [];
+    return {
+      subject,
+      account: account ?? null,
+      metrics: current ?? null,
+      activity: activity ?? null,
+      sync: sync ?? null,
+      prs: await rawStudentPrs(db, studentId),
+    };
+  });
 }
 
 export async function getOssFilterOptions(

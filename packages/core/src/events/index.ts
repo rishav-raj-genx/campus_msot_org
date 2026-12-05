@@ -14,6 +14,7 @@ import {
   type Scope,
   type Viewer,
 } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal";
 import { defineList, type ListQuery } from "../list";
 import { eventCreateSchema, eventDeleteSchema, eventUpdateSchema, type EventFields } from "./input";
@@ -297,27 +298,29 @@ export async function listAdminEvents(scope: Scope, db: Executor = getDb()) {
 }
 
 export async function getAdminEvent(scope: Scope, id: string, db: Executor = getDb()) {
-  const campusId = staffCampusId(scope);
-  const where = campusId
-    ? and(eq(schema.event.id, id), eq(schema.event.campusId, campusId))
-    : eq(schema.event.id, id);
-  const [row] = await db.select().from(schema.event).where(where).limit(1);
-  if (!row) {
-    throw new NotFoundError("Event not found.");
-  }
-  const [creator] = await db
-    .select({ name: schema.user.name })
-    .from(schema.user)
-    .where(eq(schema.user.id, row.createdBy));
-  const [updater] = await db
-    .select({ name: schema.user.name })
-    .from(schema.user)
-    .where(eq(schema.user.id, row.updatedBy));
-  return {
-    ...row,
-    creatorName: creator?.name ?? "Unknown",
-    updaterName: updater?.name ?? "Unknown",
-  };
+  return auditedRead(scope, id, db, async () => {
+    const campusId = staffCampusId(scope);
+    const where = campusId
+      ? and(eq(schema.event.id, id), eq(schema.event.campusId, campusId))
+      : eq(schema.event.id, id);
+    const [row] = await db.select().from(schema.event).where(where).limit(1);
+    if (!row) {
+      throw new NotFoundError("Event not found.");
+    }
+    const [creator] = await db
+      .select({ name: schema.user.name })
+      .from(schema.user)
+      .where(eq(schema.user.id, row.createdBy));
+    const [updater] = await db
+      .select({ name: schema.user.name })
+      .from(schema.user)
+      .where(eq(schema.user.id, row.updatedBy));
+    return {
+      ...row,
+      creatorName: creator?.name ?? "Unknown",
+      updaterName: updater?.name ?? "Unknown",
+    };
+  });
 }
 
 export async function listEventCampuses(scope: Scope, db: Executor = getDb()) {

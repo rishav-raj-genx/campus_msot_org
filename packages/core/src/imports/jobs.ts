@@ -12,6 +12,7 @@ import { loadServerEnv } from "@campus-msot/config/env";
 import { campusCondition, getDb, schema, type Executor } from "@campus-msot/db";
 
 import { NotFoundError, type Scope } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal";
 import { RuleViolationError } from "../dal/rules";
 import { enqueue } from "../jobs/client";
@@ -140,57 +141,59 @@ export async function getImportJob(
   jobId: string,
   db: Executor = getDb(),
 ): Promise<ImportJobView> {
-  assertImportReadScope(scope);
-  if (!UUID_RE.test(jobId)) throw new NotFoundError("Import not found.");
-  const [row] = await db
-    .select({
-      job: importJob,
-      campusName: campus.name,
-      campusDisplayLabel: campus.displayLabel,
-    })
-    .from(importJob)
-    .innerJoin(campus, eq(campus.id, importJob.campusId))
-    .where(jobInScope(scope, jobId))
-    .limit(1);
-  if (!row) throw new NotFoundError("Import not found.");
+  return auditedRead(scope, jobId, db, async () => {
+    assertImportReadScope(scope);
+    if (!UUID_RE.test(jobId)) throw new NotFoundError("Import not found.");
+    const [row] = await db
+      .select({
+        job: importJob,
+        campusName: campus.name,
+        campusDisplayLabel: campus.displayLabel,
+      })
+      .from(importJob)
+      .innerJoin(campus, eq(campus.id, importJob.campusId))
+      .where(jobInScope(scope, jobId))
+      .limit(1);
+    if (!row) throw new NotFoundError("Import not found.");
 
-  const [pending] = await db
-    .select({ n: count() })
-    .from(importJobRow)
-    .innerJoin(student, eq(student.id, importJobRow.targetStudentId))
-    .where(pendingActivationWhere(jobId));
-  const outcomes = await db
-    .select({ outcome: importJobRow.activationOutcome, n: count() })
-    .from(importJobRow)
-    .where(and(eq(importJobRow.jobId, jobId), sql`${importJobRow.activationOutcome} IS NOT NULL`))
-    .groupBy(importJobRow.activationOutcome);
-  const tally = (o: ImportActivationOutcome) => outcomes.find((r) => r.outcome === o)?.n ?? 0;
+    const [pending] = await db
+      .select({ n: count() })
+      .from(importJobRow)
+      .innerJoin(student, eq(student.id, importJobRow.targetStudentId))
+      .where(pendingActivationWhere(jobId));
+    const outcomes = await db
+      .select({ outcome: importJobRow.activationOutcome, n: count() })
+      .from(importJobRow)
+      .where(and(eq(importJobRow.jobId, jobId), sql`${importJobRow.activationOutcome} IS NOT NULL`))
+      .groupBy(importJobRow.activationOutcome);
+    const tally = (o: ImportActivationOutcome) => outcomes.find((r) => r.outcome === o)?.n ?? 0;
 
-  const job = row.job;
-  return {
-    id: job.id,
-    kind: job.kind,
-    context: job.context,
-    campusId: job.campusId,
-    campusLabel: row.campusDisplayLabel ?? row.campusName,
-    createdBy: job.createdBy,
-    fileName: job.fileName,
-    status: job.status,
-    summary: readSummary(job.summary),
-    failureReason: job.failureReason,
-    createdAt: job.createdAt,
-    expiresAt: job.expiresAt,
-    confirmedAt: job.confirmedAt,
-    appliedAt: job.appliedAt,
-    pendingActivationCount: job.status === "applied" ? (pending?.n ?? 0) : 0,
-    activation: {
-      queued: tally("queued"),
-      skipped: tally("skipped"),
-      sent: tally("sent"),
-      failed: tally("failed"),
-      rateLimited: tally("rate_limited"),
-    },
-  };
+    const job = row.job;
+    return {
+      id: job.id,
+      kind: job.kind,
+      context: job.context,
+      campusId: job.campusId,
+      campusLabel: row.campusDisplayLabel ?? row.campusName,
+      createdBy: job.createdBy,
+      fileName: job.fileName,
+      status: job.status,
+      summary: readSummary(job.summary),
+      failureReason: job.failureReason,
+      createdAt: job.createdAt,
+      expiresAt: job.expiresAt,
+      confirmedAt: job.confirmedAt,
+      appliedAt: job.appliedAt,
+      pendingActivationCount: job.status === "applied" ? (pending?.n ?? 0) : 0,
+      activation: {
+        queued: tally("queued"),
+        skipped: tally("skipped"),
+        sent: tally("sent"),
+        failed: tally("failed"),
+        rateLimited: tally("rate_limited"),
+      },
+    };
+  });
 }
 
 function toRowView(r: typeof importJobRow.$inferSelect): ImportJobRowView {
@@ -264,11 +267,15 @@ export interface ImportJobListItem {
 /** Recent import jobs within `scope` (newest first), optionally for one campus. */
 export async function listRecentImportJobs(
   scope: Scope,
-  options: { readonly campusId?: string | null; readonly limit?: number } = {},
+  options: {
+    readonly campusId?: string | null;
+    readonly limit?: number;
+    readonly unpaginated?: boolean;
+  } = {},
   db: Executor = getDb(),
 ): Promise<readonly ImportJobListItem[]> {
   assertImportReadScope(scope);
-  const rows = await db
+  const query = db
     .select({
       id: importJob.id,
       fileName: importJob.fileName,
@@ -287,8 +294,10 @@ export async function listRecentImportJobs(
         academicJobVisibility(scope),
       ),
     )
-    .orderBy(desc(importJob.createdAt))
-    .limit(Math.min(Math.max(1, options.limit ?? 10), 50));
+    .orderBy(desc(importJob.createdAt));
+  const rows = await (options.unpaginated
+    ? query
+    : query.limit(Math.min(Math.max(1, options.limit ?? 10), 50)));
   return rows.map((r) => ({
     id: r.id,
     campusLabel: r.campusDisplayLabel ?? r.campusName,

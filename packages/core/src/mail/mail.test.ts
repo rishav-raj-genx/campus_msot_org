@@ -51,6 +51,11 @@ describe("resolveMailConfig", () => {
         DATABASE_URL: "postgres://a:b@db.example.test:5432/msot",
         DATABASE_URL_MIGRATOR: "postgres://o:b@db.example.test:5432/msot",
         BETTER_AUTH_SECRET: "x".repeat(32),
+        GITHUB_OAUTH_CLIENT_ID: "DEMO-local-only",
+        GITHUB_OAUTH_CLIENT_SECRET: "DEMO-local-only",
+        GITHUB_SYNC_TOKEN: "DEMO-local-only",
+        SENTRY_DSN: "https://public@sentry.example.test/1",
+        SENTRY_RELEASE: "DEMO-test",
         SMTP_HOST: "smtp.example.test",
         SMTP_PORT: "465",
         SMTP_USER: "postmaster",
@@ -68,13 +73,7 @@ describe("resolveMailConfig", () => {
   });
 
   it("requires SMTP_HOST, SMTP_PORT, and MAIL_FROM in production", () => {
-    const env = loadServerEnv({
-      NODE_ENV: "production",
-      APP_BASE_URL: "https://campus.example.test",
-      DATABASE_URL: "postgres://a:b@db.example.test:5432/msot",
-      DATABASE_URL_MIGRATOR: "postgres://o:b@db.example.test:5432/msot",
-      BETTER_AUTH_SECRET: "x".repeat(32),
-    });
+    const env = { ...loadServerEnv({}), NODE_ENV: "production" as const };
     expect(() => resolveMailConfig(env)).toThrow(MailConfigError);
   });
 
@@ -175,10 +174,11 @@ describe("sendMail", () => {
       event: "mail.sent",
       template: "password_reset",
       recipientDomain: "students.mirai.test",
-      messageId: result.messageId,
+      messageId: "<[REDACTED]>",
       requestId: "req-42",
     });
     const serializedLogs = JSON.stringify(lines);
+    expect(serializedLogs).not.toContain(result.messageId);
     expect(serializedLogs).not.toContain(secretToken);
     expect(serializedLogs).not.toContain("reset-password");
     expect(serializedLogs).not.toContain("student@students.mirai.test");

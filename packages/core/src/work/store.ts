@@ -10,6 +10,7 @@ import {
   type FieldOverrides,
   type Scope,
 } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal";
 import { getSetting } from "../settings";
 import { workContentSchema, type WorkContent } from "./input";
@@ -200,41 +201,43 @@ export async function getWorkItem(
   db: Executor = getDb(),
   overrides?: FieldOverrides,
 ): Promise<WorkItemView> {
-  assertValidScope(scope);
-  if (scope.audience === "anonymous") throw new NotFoundError();
-  const [item] = await db
-    .select()
-    .from(schema.workItem)
-    .where(
-      and(
-        eq(schema.workItem.id, id),
-        campusCondition(schema.workItem.campusId, scope.campusIds),
-        isNull(schema.workItem.deletedAt),
-        isNull(schema.workItem.archivedAt),
-      ),
-    );
-  if (!item) throw new NotFoundError();
-  const own = item.studentId === scope.ownStudentId;
-  if (
-    (scope.audience === "self" && !own) ||
-    (scope.audience === "members" && !own && item.status !== "verified")
-  )
-    throw new NotFoundError();
-  const audience = own ? "self" : scope.audience;
-  const hqAudiences = overrides?.hqAudiences ?? (await getSetting(db, "privacy.fieldAudience"));
-  const visibility = { ...overrides, hqAudiences, workStatus: item.status };
-  const content = await readContent(db, item);
-  const reviews = await db
-    .select()
-    .from(schema.workReview)
-    .where(eq(schema.workReview.workItemId, item.id))
-    .orderBy(schema.workReview.decidedAt);
-  return {
-    item: project(item, "work_item", audience, visibility),
-    details: project(content.details, WORK_DETAIL_ENTITY[item.kind], audience, visibility),
-    reviews:
-      audience === "members"
-        ? []
-        : reviews.map((review) => project(review, "work_review", audience, visibility)),
-  };
+  return auditedRead(scope, id, db, async () => {
+    assertValidScope(scope);
+    if (scope.audience === "anonymous") throw new NotFoundError();
+    const [item] = await db
+      .select()
+      .from(schema.workItem)
+      .where(
+        and(
+          eq(schema.workItem.id, id),
+          campusCondition(schema.workItem.campusId, scope.campusIds),
+          isNull(schema.workItem.deletedAt),
+          isNull(schema.workItem.archivedAt),
+        ),
+      );
+    if (!item) throw new NotFoundError();
+    const own = item.studentId === scope.ownStudentId;
+    if (
+      (scope.audience === "self" && !own) ||
+      (scope.audience === "members" && !own && item.status !== "verified")
+    )
+      throw new NotFoundError();
+    const audience = own ? "self" : scope.audience;
+    const hqAudiences = overrides?.hqAudiences ?? (await getSetting(db, "privacy.fieldAudience"));
+    const visibility = { ...overrides, hqAudiences, workStatus: item.status };
+    const content = await readContent(db, item);
+    const reviews = await db
+      .select()
+      .from(schema.workReview)
+      .where(eq(schema.workReview.workItemId, item.id))
+      .orderBy(schema.workReview.decidedAt);
+    return {
+      item: project(item, "work_item", audience, visibility),
+      details: project(content.details, WORK_DETAIL_ENTITY[item.kind], audience, visibility),
+      reviews:
+        audience === "members"
+          ? []
+          : reviews.map((review) => project(review, "work_review", audience, visibility)),
+    };
+  });
 }

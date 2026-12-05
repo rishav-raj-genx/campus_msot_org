@@ -13,6 +13,7 @@ import {
   signIn,
   signInSuperAdmin,
 } from "./support/hq";
+import { clearStudentPlatformData } from "./support/platform-cleanup";
 
 test("clubs CRUD, join/leave, campus member-list isolation, and HQ landing cards", async ({
   page,
@@ -165,21 +166,33 @@ test("clubs CRUD, join/leave, campus member-list isolation, and HQ landing cards
     // 1. HQ adds one active and one inactive landing card via /hq/settings/landing
     await page.goto("/hq/settings/landing");
     await expect(page.getByRole("heading", { name: "Landing Cards" })).toBeVisible();
-    await page.getByLabel("Title").first().fill(cardTitleActive);
-    await page.getByLabel(/Link/).first().fill("/events");
+    await page.getByRole("textbox", { name: "Title", exact: true }).first().fill(cardTitleActive);
     await page
-      .getByLabel(/Image URL/)
+      .getByRole("textbox", { name: /^Link \(/ })
+      .first()
+      .fill("/events");
+    await page
+      .getByRole("textbox", { name: /^Image URL/ })
       .first()
       .fill("https://cdn.mirai.test/card.png");
-    await page.getByLabel("Order").first().fill("1");
-    await page.getByLabel("Description").first().fill("Explore upcoming Mirai public events.");
+    await page.getByRole("spinbutton", { name: "Order", exact: true }).first().fill("1");
+    await page
+      .getByRole("textbox", { name: "Description", exact: true })
+      .first()
+      .fill("Explore upcoming Mirai public events.");
     await page.getByRole("button", { name: "Add card" }).click();
     await expect(page.getByRole("heading", { level: 3, name: cardTitleActive })).toBeVisible();
 
-    await page.getByLabel("Title").first().fill(cardTitleInactive);
-    await page.getByLabel(/Link/).first().fill("https://events.mirai.test/hidden");
-    await page.getByLabel("Order").first().fill("0");
-    await page.getByLabel("Description").first().fill("Should not render while inactive.");
+    await page.getByRole("textbox", { name: "Title", exact: true }).first().fill(cardTitleInactive);
+    await page
+      .getByRole("textbox", { name: /^Link \(/ })
+      .first()
+      .fill("https://events.mirai.test/hidden");
+    await page.getByRole("spinbutton", { name: "Order", exact: true }).first().fill("0");
+    await page
+      .getByRole("textbox", { name: "Description", exact: true })
+      .first()
+      .fill("Should not render while inactive.");
     await page.getByLabel("Active on landing page").first().uncheck();
     await page.getByRole("button", { name: "Add card" }).click();
     await expect(page.getByRole("heading", { level: 3, name: cardTitleInactive })).toBeVisible();
@@ -188,7 +201,9 @@ test("clubs CRUD, join/leave, campus member-list isolation, and HQ landing cards
       .getByRole("heading", { level: 3, name: cardTitleActive })
       .locator("..")
       .locator("..");
-    await activeCard.getByLabel("Description").fill("Updated by HQ: explore public events.");
+    await activeCard
+      .getByRole("textbox", { name: "Description", exact: true })
+      .fill("Updated by HQ: explore public events.");
     await activeCard.getByRole("button", { name: "Save card" }).click();
     await expect(activeCard.getByRole("status")).toHaveText("Card saved.");
 
@@ -200,7 +215,9 @@ test("clubs CRUD, join/leave, campus member-list isolation, and HQ landing cards
     await page.getByRole("textbox", { name: "Name", exact: true }).fill(`DEMO AI Guild ${tag}`);
     await page.getByLabel("Slug").fill(customClubSlug);
     await page.getByRole("combobox", { name: "Category" }).selectOption("technical");
-    await page.getByLabel("Description").fill("Campus AI builders collective.");
+    await page
+      .getByRole("textbox", { name: "Description", exact: true })
+      .fill("Campus AI builders collective.");
     await page.getByRole("button", { name: "Create club" }).click();
     await expect(page).toHaveURL(/\/admin\/clubs\/[0-9a-f-]+$/);
     await expect(page.getByText(/Created by DEMO Clubs Campus Admin/)).toBeVisible();
@@ -260,9 +277,7 @@ test("clubs CRUD, join/leave, campus member-list isolation, and HQ landing cards
     await db
       .delete(schema.enrolment)
       .where(inArray(schema.enrolment.studentId, [stuGRow.id, stuJRow.id]));
-    await db
-      .delete(schema.externalAccount)
-      .where(inArray(schema.externalAccount.studentId, [stuGRow.id, stuJRow.id]));
+    for (const id of [stuGRow.id, stuJRow.id]) await clearStudentPlatformData(db, id);
     await db
       .delete(schema.studentProfile)
       .where(inArray(schema.studentProfile.studentId, [stuGRow.id, stuJRow.id]));

@@ -4,8 +4,11 @@
 import { withRollback as dbWithRollback, type Executor } from "@campus-msot/db/test-harness";
 
 export { schema } from "@campus-msot/db";
+export type { Executor, Transaction } from "@campus-msot/db";
+export { makeCampus, makeStudent, makeUser } from "@campus-msot/db/test-fixtures";
 export {
   AUTHZ_FIXTURE_IDS,
+  AUTHZ_FIXTURE_PASSWORD,
   seedAuthzFixtures,
   type AuthzFixtureEntry,
   type AuthzFixtureId,

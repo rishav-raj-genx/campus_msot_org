@@ -35,3 +35,19 @@ export { READINESS_EXPORT } from "./readiness";
 export { OPPORTUNITIES_EXPORT } from "./opportunities";
 export { EVENTS_EXPORT } from "./events";
 export { FOLLOWUP_EXPORT, AUDIT_EXPORT } from "./operations";
+export { REPORT_EXPORTS } from "./reports";
+export * from "./additional";
+export {
+  getOwnDataExport,
+  ownDataCsvRows,
+  consumeOwnExportQuota,
+  type OwnDataExport,
+} from "./own-data";
+export {
+  requestPdfExport,
+  getOwnPdfExport,
+  getExportNotices,
+  PDF_PROMPT_ROWS,
+  PDF_TTL_MS,
+  type ExportNotice,
+} from "./pdf";

@@ -298,7 +298,7 @@ export function OpportunityList({
   const pageHref = (next: number) =>
     `${path}?${new URLSearchParams([...query, ["page", String(next)]]).toString()}`;
   return (
-    <main className="mx-auto w-full max-w-7xl min-w-0 space-y-5 px-4 py-6">
+    <div className="mx-auto w-full max-w-7xl min-w-0 space-y-5 px-4 py-6">
       <header>
         <h1 className="text-2xl font-bold">Opportunities</h1>
         <p className="text-sm text-text-muted">Find listings available to your campus.</p>
@@ -356,7 +356,7 @@ export function OpportunityList({
           </nav>
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 export function OpportunityDetail({
@@ -392,7 +392,7 @@ export function OpportunityDetail({
     ["Contact", item.contact],
   ];
   return (
-    <main className="mx-auto max-w-4xl space-y-5 px-4 py-6">
+    <div className="mx-auto max-w-4xl space-y-5 px-4 py-6">
       <Link href="/app/opportunities" className="text-sm underline">
         ← Opportunities
       </Link>
@@ -483,6 +483,6 @@ export function OpportunityDetail({
           Banner: <SafeExternalLink href={item.bannerUrl}>Open image</SafeExternalLink>
         </p>
       )}
-    </main>
+    </div>
   );
 }

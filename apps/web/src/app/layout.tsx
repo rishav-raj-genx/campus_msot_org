@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { Telemetry } from "@/components/telemetry";
 import { ThemeSync } from "@/components/theme/theme-sync";
 import { THEME_SCRIPT } from "@/lib/theme";
 
@@ -41,6 +42,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body className="min-h-dvh antialiased">
         <ThemeSync />
+        <Telemetry
+          dsn={process.env.SENTRY_DSN}
+          release={process.env.SENTRY_RELEASE}
+          environment={process.env.SENTRY_ENVIRONMENT ?? process.env.NODE_ENV ?? "development"}
+        />
         {children}
       </body>
     </html>

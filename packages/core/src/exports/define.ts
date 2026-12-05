@@ -1,12 +1,13 @@
 import {
   ValidationError,
+  ForbiddenError,
   type Audience,
   type FieldAudienceCeiling,
   type Module,
   type Scope,
 } from "../authz";
 import { type FilterShape, type ListDefinition, type ListQuery } from "../list";
-import { createCsvStream, MAX_SYNC_EXPORT_ROWS, type CsvCellInput } from "./csv";
+import { createCsvStream, formatIstIso, MAX_SYNC_EXPORT_ROWS, type CsvCellInput } from "./csv";
 
 import type { Executor } from "@campus-msot/db";
 
@@ -52,6 +53,7 @@ export interface ParsedExportParams<
   readonly filters: Readonly<Record<string, unknown>>;
   readonly requestedCampusId: string | undefined;
   readonly humanHeaders: boolean;
+  readonly columns?: readonly string[];
 }
 
 export interface PreparedCsvExport {
@@ -67,12 +69,74 @@ export interface PreparedCsvExport {
 export interface RegisteredExportList {
   readonly key: string;
   readonly module: Module;
+  readonly formats: readonly ["csv", "pdf"];
+  readonly exportColumns: (
+    audience: Audience,
+    selected?: readonly string[],
+  ) => readonly ExportColumnInfo[];
+  readonly pdfColumns: (audience: Audience) => readonly { key: string; header: string }[];
+  readonly preparePdf: (
+    scope: Scope,
+    parsed: ParsedExportParams,
+    columns: readonly string[] | undefined,
+    db: Executor,
+  ) => Promise<PreparedPdfRows>;
   readonly parseParams: (searchParams: URLSearchParams) => ParsedExportParams;
   readonly runCsvExport: (
     scope: Scope,
     parsed: ParsedExportParams,
     db: Executor,
   ) => Promise<PreparedCsvExport>;
+}
+
+export interface ExportColumnInfo {
+  readonly key: string;
+  readonly header: string;
+  readonly sensitive: boolean;
+}
+
+function selectedColumns<Row>(
+  columns: readonly ExportListColumn<Row>[],
+  audience: Audience,
+  selected?: readonly string[],
+): readonly ExportListColumn<Row>[] {
+  const allowed = filterExportColumnsByAudience(columns, audience);
+  if (allowed.length === 0) throw new ForbiddenError("No exportable columns for this audience.");
+  if (
+    selected &&
+    (selected.length === 0 ||
+      new Set(selected).size !== selected.length ||
+      selected.some((key) => !allowed.some((column) => column.key === key)))
+  )
+    throw new ValidationError("Invalid or unauthorized export columns.");
+  return selected ? selected.map((key) => allowed.find((column) => column.key === key)!) : allowed;
+}
+
+export interface PreparedPdfRows {
+  readonly columns: { key: string; header: string }[];
+  readonly rows: string[][];
+  readonly containsSensitive: boolean;
+}
+
+export async function preparePdfRows<Row, S extends string, F extends FilterShape>(
+  def: ExportListDefinition<Row, S, F>,
+  scope: Scope,
+  parsed: ParsedExportParams<S, F>,
+  selected: readonly string[] | undefined,
+  db: Executor,
+): Promise<PreparedPdfRows> {
+  const columns = selectedColumns(def.columns, scope.audience, selected ?? parsed.columns);
+  const rows = await def.query(scope, parsed.listQuery, db);
+  return {
+    columns: columns.map(({ key, header }) => ({ key, header })),
+    rows: rows.map((row) =>
+      columns.map((column) => {
+        const value = column.value(row);
+        return value == null ? "" : value instanceof Date ? formatIstIso(value) : String(value);
+      }),
+    ),
+    containsSensitive: columns.some((column) => column.sensitive),
+  };
 }
 
 const EXPORT_REGISTRY = new Map<string, RegisteredExportList>();
@@ -118,6 +182,8 @@ export function parseExportSearchParams<S extends string, F extends FilterShape>
   const humanHeaders = parseHumanHeadersFlag(searchParams.get("humanHeaders"));
   const listParams = new URLSearchParams(searchParams);
   listParams.delete("humanHeaders");
+  const columns = listParams.getAll("columns");
+  listParams.delete("columns");
 
   const parsed = list.parseStrict(listParams);
   if (!parsed.success) {
@@ -136,6 +202,7 @@ export function parseExportSearchParams<S extends string, F extends FilterShape>
     filters: serializeAuditFilters(parsed.data.filters),
     requestedCampusId,
     humanHeaders,
+    ...(columns.length ? { columns } : {}),
   };
 }
 
@@ -146,7 +213,7 @@ export async function executeCsvExport<Row, S extends string, F extends FilterSh
   parsed: ParsedExportParams<S, F>,
   db: Executor,
 ): Promise<PreparedCsvExport> {
-  const visibleColumns = filterExportColumnsByAudience(def.columns, scope.audience);
+  const visibleColumns = selectedColumns(def.columns, scope.audience, parsed.columns);
   const rows = await def.query(scope, parsed.listQuery, db);
   const maxRows = def.maxRows ?? MAX_SYNC_EXPORT_ROWS;
   if (rows.length > maxRows) {
@@ -195,6 +262,20 @@ export function registerExportList<Row, S extends string, F extends FilterShape>
   EXPORT_REGISTRY.set(def.key, {
     key: def.key,
     module: def.module,
+    formats: ["csv", "pdf"],
+    exportColumns: (audience, selected) =>
+      selectedColumns(def.columns, audience, selected).map(({ key, header, sensitive }) => ({
+        key,
+        header,
+        sensitive: Boolean(sensitive),
+      })),
+    pdfColumns: (audience) =>
+      filterExportColumnsByAudience(def.columns, audience).map(({ key, header }) => ({
+        key,
+        header,
+      })),
+    preparePdf: (scope, parsed, columns, db) =>
+      preparePdfRows(def, scope, parsed as ParsedExportParams<S, F>, columns, db),
     parseParams: (searchParams) => parseExportSearchParams(def.list, searchParams),
     runCsvExport: (scope, parsed, db) =>
       executeCsvExport(def, scope, parsed as ParsedExportParams<S, F>, db),

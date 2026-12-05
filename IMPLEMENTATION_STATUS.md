@@ -1,40 +1,40 @@
 # Implementation Status: Campus MSOT
 
-|                    |                                       |
-| ------------------ | ------------------------------------- |
-| **Overall status** | **Phases 1–21 PASS.**                 |
-| **Last updated**   | 2026-12-03 (Phase 21 Prompt 21.4)     |
-| **How to proceed** | Phase 22 Prompt 22.1 in a fresh chat. |
+|                    |                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| **Overall status** | **Phases 1–24 PASS; Phase 25 BLOCKED on owner inputs (local build/checks PASS).**    |
+| **Last updated**   | 2026-12-05 (Phase 25 Prompt 25.5 final audit)                                        |
+| **How to proceed** | Resolve the listed owner inputs and launch actions before staging/production deploy. |
 
 ## Phase list
 
-| #   | Phase                                                      | Status      | Size |
-| --- | ---------------------------------------------------------- | ----------- | ---- |
-| 1   | Repository baseline and monorepo foundation                | **PASS**    | M    |
-| 2   | Data architecture core                                     | **PASS**    | M    |
-| 3   | Frontend foundation (design system and shells)             | **PASS**    | M    |
-| 4   | Authentication core                                        | **PASS**    | L    |
-| 5   | Authorization core and route boundaries                    | **PASS**    | L    |
-| 6   | Student activation and session management                  | **PASS**    | M    |
-| 7   | HQ structure and admin management                          | **PASS**    | M    |
-| 8   | Student records management and CSV export framework        | **PASS**    | M    |
-| 9   | Student CSV import                                         | **PASS**    | M    |
-| 10  | Onboarding gate and profile editing                        | **PASS**    | M    |
-| 11  | Integration framework, worker and Codeforces               | **PASS**    | M    |
-| 12  | GitHub integration and Open Source Tracker                 | **PASS**    | L    |
-| 13  | Work items, verification queue and notifications           | **PASS**    | L    |
-| 14  | Manual platform stats and programming leaderboards         | **PASS**    | M    |
-| 15  | Academic records and assessment scores                     | PASS        | L    |
-| 16  | Readiness engine, configuration and ranks                  | **PASS**    | L    |
-| 17  | Student dashboard and quarterly snapshots                  | **PASS**    | M    |
-| 18  | Opportunities (manual)                                     | **PASS**    | M    |
-| 19  | Events, clubs, public events page and landing cards        | **PASS**    | S–M  |
-| 20  | Student directory and profile view                         | **PASS**    | M    |
-| 21  | Campus Admin overview, follow-up, team and activity        | **PASS**    | M    |
-| 22  | HQ overview, cross-campus comparison and reports           | NOT STARTED | M    |
-| 23  | PDF exports and export completion                          | NOT STARTED | M    |
-| 24  | Security, privacy, performance and accessibility hardening | NOT STARTED | L    |
-| 25  | Release readiness and final system acceptance              | NOT STARTED | M    |
+| #   | Phase                                                      | Status   | Size |
+| --- | ---------------------------------------------------------- | -------- | ---- |
+| 1   | Repository baseline and monorepo foundation                | **PASS** | M    |
+| 2   | Data architecture core                                     | **PASS** | M    |
+| 3   | Frontend foundation (design system and shells)             | **PASS** | M    |
+| 4   | Authentication core                                        | **PASS** | L    |
+| 5   | Authorization core and route boundaries                    | **PASS** | L    |
+| 6   | Student activation and session management                  | **PASS** | M    |
+| 7   | HQ structure and admin management                          | **PASS** | M    |
+| 8   | Student records management and CSV export framework        | **PASS** | M    |
+| 9   | Student CSV import                                         | **PASS** | M    |
+| 10  | Onboarding gate and profile editing                        | **PASS** | M    |
+| 11  | Integration framework, worker and Codeforces               | **PASS** | M    |
+| 12  | GitHub integration and Open Source Tracker                 | **PASS** | L    |
+| 13  | Work items, verification queue and notifications           | **PASS** | L    |
+| 14  | Manual platform stats and programming leaderboards         | **PASS** | M    |
+| 15  | Academic records and assessment scores                     | PASS     | L    |
+| 16  | Readiness engine, configuration and ranks                  | **PASS** | L    |
+| 17  | Student dashboard and quarterly snapshots                  | **PASS** | M    |
+| 18  | Opportunities (manual)                                     | **PASS** | M    |
+| 19  | Events, clubs, public events page and landing cards        | **PASS** | S–M  |
+| 20  | Student directory and profile view                         | **PASS** | M    |
+| 21  | Campus Admin overview, follow-up, team and activity        | **PASS** | M    |
+| 22  | HQ overview, cross-campus comparison and reports           | **PASS** | M    |
+| 23  | PDF exports and export completion                          | **PASS** | M    |
+| 24  | Security, privacy, performance and accessibility hardening | **PASS** | L    |
+| 25  | Release readiness and final system acceptance              | BLOCKED  | M    |
 
 **Deferred** (not part of the current build):
 
@@ -43,6 +43,103 @@
 - the conditional automated LeetCode and CodeChef adapters.
 
 ## Phase entries
+
+### Phase 25: Release readiness (BLOCKED on owner inputs)
+
+25.1 READY was independently verified without code edits: Phase 24 checks, IDOR, crawler, performance and accessibility suites passed. Prompt 25.2 implements production images, strict startup validation, Sentry privacy and source maps, request logging, DB readiness and legacy redirects. CHECKS passed 140 files / 1,412 tests; AUTHZ passed 28/28. Both images build and run locally as UID 1000; 26 missing-setting startup probes and actual DB-failure/telemetry checks pass. Browser results: 183 passed, four host-sleep timeouts and two existing skips in the full run; all four interrupted cases passed with `pnpm e2e --last-failed`. All 187 non-skipped cases are verified; no uninterrupted full-run PASS is claimed. Crawler, 330 axe scans and 656 links passed. Zero dependency advisories; secret/log scans and 951 frozen source/config hashes passed. The local 25.2 gate was met before 25.3.
+
+Prompt 25.3 adds CI image builds, disabled-by-default manual release orchestration, a separate migration entry point, encrypted logical backups with 30 daily/12 monthly retention, an executable local restore drill, and seven operations runbooks. Fresh CHECKS passed 140 files / 1,412 tests; six operations tests, ShellCheck and actionlint passed. The actual drill restored an encrypted 348,245-byte dump into a fresh isolated PostgreSQL container, ran production-mode migrations with migration credentials only, matched 80 table counts and four sample hashes, and checked restricted runtime privileges in **3.343 s**. The 300-student source inventory was unchanged; the owned destination and temporary identity were removed. [25.3 report](docs/reports/phase-25-prompt-25.3.md), [drill evidence](docs/reports/phase-25-restore-drill.json).
+
+P25-AC-2 remains BLOCKED for the provider-specific rolling adapter and hosted validation. P25-AC-5's local drill is complete, but managed PITR, independent storage/scheduling and operational ownership remain BLOCKED on OQ-15/OQ-14; RTO 4 h and RPO 15 min await owner confirmation. Runbooks document existing limits: no general Codeforces/GitHub manual-stats switch and no automatic MFA rekey tool for auth-secret rotation. The 25.3 local completion gate was met before 25.4; provider-dependent criteria remain blocked.
+
+P25-AC-4 is BLOCKED: OQ-24 final privacy, terms, help and about text, consent and retention/alumni approval are missing; draft banners remain. OQ-15, OQ-22, OQ-01, SENTRY_DSN, OQ-14 and OQ-16 also remain missing. Live Sentry verification, provider-specific release/backup procedures and final launch acceptance remain blocked as mapped in the [25.2 report](docs/reports/phase-25-prompt-25.2.md). Exact current requests: select hosting/managed PostgreSQL providers, region and budget (OQ-15); name operations/on-call, backup/restore and snapshot owners and confirm the recovery targets (OQ-14). No migration/seed change, commit, push, deployment or non-local DB operation. No deployment without explicit owner instruction in this chat.
+
+Prompt 25.4 completed fresh local acceptance: **15 global criteria PASS, G-14 and G-16 BLOCKED on human accessibility and provider backup/ownership inputs**, plus only the two §§12/13 product deferrals. All 20 launch-checklist items have evidence or exact Owner actions. Final CHECKS after the performance-harness repair passed 140 files / 1,412 tests (246.96 s), with both builds; AUTHZ 28/28, export coverage/security 51/51. Full E2E passed uninterrupted: **187 passed / two existing gallery mobile skips**, zero failures/flaky cases (20.1 min). Three crawlers, 107 templates / 330 axe scans, 657 links and 52 screenshots passed. Fresh GitHub checks and desktop/mobile live Codeforces worker traces passed. K6: leaderboard p95 19.511334 ms at 50 rps, directory p95 42.02 ms, five 10,000-row CSVs max 218.010959 ms; zero errors/drops. G1 restore rerun passed in 3.146 s.
+
+The initial seeded-test fixture collision (146 failures) and performance startup failure are preserved in the [25.4 report](docs/reports/phase-25-prompt-25.4.md) and [acceptance manifest](docs/reports/phase-25-acceptance.json). The test DB was reinitialized using guarded reset/migration and transactional fixtures. Only performance tooling changed: it now uses the production launcher, explicit DEMO settings and a temporary loopback telemetry collector; validation and application behavior are unchanged. No new skips, assertion weakening or schema changes. Final dev state: 300 DEMO students, zero users/sessions; owned temporary services stopped.
+
+**Prompt 25.5 final audit — Phase 25 BLOCKED on owner inputs; local build and verification PASS.**
+
+- **Prerequisites & diff review (A1–A3):** Re-read `prompts.md` §0, Phase 25 (`P25-AC-1…7`), §11, §14 and `plan.md` §21; verified all 974 prerequisite source hashes, branch `phase-15-progress` at HEAD `3bf9151c3bf4adc5bf3759652f371b02678f75d6` (empty index), and reviewed the complete dirty-worktree diff plus Prompts 25.2–25.4 deliverables.
+- **Repairs & dependency security (A7–A8):** Targeted `pnpm` overrides in `pnpm-workspace.yaml` patched `cross-spawn` (`7.1.1`) and `minimatch` (`11.0.10`); final `pnpm audit` reports **0 advisories**. Fixed a worker/cleanup foreign-key race (`platform_sync_state` referencing `external_account`) in `e2e/events.spec.ts` and `e2e/clubs-and-landing.spec.ts` by calling `clearStudentPlatformData` in `finally`.
+- **Re-executed verification (A4–A6):**
+  - `CHECKS`: format, lint, strict typecheck, **140 files / 1,412 tests (296.13 s)**, and web/worker builds passed after dependency repair; `format:check && lint && typecheck` passed again after E2E cleanup fixes.
+  - `DB-CHECKS`: guarded local reset, migrations through `0039`, `seed:prod-bootstrap`, and `seed:dev` passed; final dev DB holds 300 DEMO students, 0 users, 0 sessions.
+  - `AUTHZ / IDOR`: **3 files / 28 tests passed (39.31 s)** — 110 actions, 10 handlers, 126 routes, 236 matrix rows (0 missing); 72 IDOR actions / 435 audited denials / 134 controls, 25 HTTP, 19 scoped reads, 99 read-payload cases; 99/99 audit completeness.
+  - **Connected role journey (`e2e/final-system-journey.spec.ts`) & full E2E:** Uninterrupted full run passed **189 passed, 2 existing mobile gallery skips, 0 failed, 0 flaky (22.4 min)** (`desktop-chromium` 79, `mobile-390` 77 + 2 skips, `hardening` 16, `production` 17). The connected journey traced HQ setup → CSV import → activation email → onboarding → 4 work reviews → readiness → snapshot → targeted opportunity → reports → parsed CSV/PDF exports → own-data export and denied/reserved roles on desktop (96.7 s) and 390 px mobile (94.0 s).
+  - **Containers, runtime & restore drill:** Rebuilt `web` and `worker` images run as `node` (UID 1000) with healthchecks; 26 missing-env probes exit 1 with variable names only; DB outage returns readiness `503`; scrubbed web/worker Sentry envelopes reach only a loopback collector; legacy 308/410 redirects and private source maps pass. Encrypted restore drill passed in **3.554 s** (80 tables, 4 sample hashes, 300 DEMO students, restricted runtime privileges).
+- **Scans & deferred scope (A7, A9–A10):** 1,069 repo files scanned (0 configured-secret findings, 0 broken relative Markdown links, 0 unfinished TODO/FIXME markers, only `.env.example` tracked). Gitleaks scanned 15 commits and the worktree (0 real secrets). `prompts.md` §12 (Interview Practice; honest `/practice` placeholder + `RESERVED_PRACTICE_ROUTES` + `ADR-0006`) and §13 (automated opportunity ingestion; no `opportunity_source` / `opportunity_candidate` tables) remain unimplemented. Evidence: [25.5 report](docs/reports/phase-25-prompt-25.5.md), [final audit manifest](docs/reports/phase-25-final-audit.json).
+
+### Overall Project Summary and Owner Launch Actions
+
+Phases 1–24 are **PASS** and all current-scope local build, security, privacy, functional, container, and restore-drill verification for Phase 25 is complete and passing (`P25-AC-3` and `P25-AC-7` PASS locally; `15/17` §11 global criteria PASS, `G-14` and `G-16` BLOCKED on owner/human inputs; `§12` and `§13` remain DEFERRED). **Phase 25 remains BLOCKED (not PASS) and nothing has been committed, pushed, or deployed.**
+
+**Owner inputs and launch actions still required before staging/production launch:**
+
+1. **OQ-15 (Hosting & infrastructure):** Select hosting and managed PostgreSQL providers, region, budget, and independent encrypted backup storage; authorize staging infrastructure, implement/rehearse the provider rollout adapter (`P25-AC-2`), and configure managed PITR + nightly backup schedule/alerts (`P25-AC-5`, `G-16`).
+2. **OQ-22 (Production email & DNS):** Supply production SMTP/provider credentials in the deployment secret store and verified sender; configure and verify SPF, DKIM, and DMARC records and institutional inbox delivery.
+3. **OQ-01 (Domains & TLS):** Approve production student and staff email-domain allowlists and configure production application domains/TLS.
+4. **OQ-24 (Legal & retention copy):** Provide approved privacy notice, terms of service, help/about text, consent language, and retention/alumni policy to replace the four draft pages and remove `DraftReviewBanner` (`P25-AC-4`).
+5. **`SENTRY_DSN` (Observability):** Provision production `SENTRY_DSN` and build-only `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` in the secret store; verify hosted ingestion, remote symbolication, uptime monitors, and alert routing (`P25-AC-1`).
+6. **OQ-14 (Operational ownership & human acceptance):** Name operations/on-call, backup/restore, and snapshot-schedule owners; confirm RTO 4 h / RPO 15 min and rehearse restore at representative scale (`G-16`); appoint an accessibility reviewer for signed desktop/390 px NVDA/VoiceOver acceptance (`G-14`); and complete HQ/admin/student pilot UAT plus an independent external tenancy/IDOR/auth pen-test on staging (`P25-AC-6`).
+7. **OQ-16, OQ-02 & OQ-03 (Data & bootstrap governance):** Confirm legacy MongoDB disposition (OQ-16); approve official campus names, activation policy, academic year map, production rosters, HQ TOTP bootstrap, reviewed staff grants, and HQ sign-off on scoring config v1 and OSS policy.
+
+### Phase 24: Security, privacy, performance and accessibility hardening (PASS, 2026-12-04)
+
+**Prompts 24.1–24.5 complete. Mandatory final audit PASS; P24-AC-1 through 6 all met. Phase 25 Kickoff READY in a new chat.** Fresh source and runtime evidence, repair/failure history, recovery and role traces: [24.5 final report](docs/reports/phase-24-prompt-24.5.md), [hardening backlog](docs/reports/phase-24-hardening-backlog.md), [final audit manifest](docs/reports/phase-24-final-audit.json). Prior deliverables: [24.2](docs/reports/phase-24-prompt-24.2.md), [24.3](docs/reports/phase-24-prompt-24.3.md), [24.4](docs/reports/phase-24-prompt-24.4.md).
+
+| Criterion                | Final evidence                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P24-AC-1 Security        | 110/110 actions, 10/10 handlers, 125/125 routes, 235 matrix rows: 100%. IDOR: 72 UUID actions / 435 audited denials, 19 scoped page bindings, 25 HTTP cases; all 35 dynamic routes classified. Three browser projects pass 27-path public/sitemap crawl, 300-student canaries and 88 private-page redirects. CSP/nonces, headers, rate limits, Origin and XSS pass. Dependency audit has no findings/exceptions. |
+| P24-AC-2 Privacy         | Ten read endpoints × nine actors = 90 allowlist cases. Four captured logs include actual server/worker stdout and pass privacy scans; 31 synthetic credential literals absent. Seven configured secret values absent from 85 client assets. ADR-0007 defers RLS with pooling/SET LOCAL, table/service-policy and test-adoption criteria in prompts §15.3.                                                        |
+| P24-AC-3 Retention/audit | Daily maintenance.purge, every token/session/import/export/contact purge class and typed two-year default tested; audit history retained. AC-OPS-02 is 99/99 (95 actions/four handlers). Runtime UPDATE/DELETE/TRUNCATE denied with unchanged audit rows. ADR-0008 defers the optional chain pending independent anchoring/operations design.                                                                    |
+| P24-AC-4 Performance     | Final k6 leaderboard p95 20.9735 ms at 50 rps/1000 students; directory p95 41.0714 ms; five full 10000-row CSVs max 222.7777 ms. Zero failures/drops. EXPLAIN/index experiment retained; unused candidate rolled back. Live 200 ms logging verified; matching staging config awaits Phase 25 application.                                                                                                        |
+| P24-AC-5 UX              | Manifest 107/107 modules, 330 light/dark role/state axe scans, zero serious/critical. Seven keyboard journeys and checklist, 656 internal-link checks, 52 screenshots / 13 screens / four widths, all four contact sheets visually reviewed. Human NVDA/VoiceOver remains prelaunch work.                                                                                                                        |
+| P24-AC-6 Gates           | Guarded fresh dev/test migration through 0039 and DEMO/bootstrap; format/lint/strict types, 135 files / 1364 tests in 226.69 s and both builds; AUTHZ 28/28 in 36.60 s; full E2E 180 passed / two established gallery skips in 18.6 min, no failures/retries; final coordinator exit 0.                                                                                                                          |
+
+**Final repairs.** Session tokens now persist only as SHA-256 digests through a version-pinned adapter; migration 0039 backfills existing sessions while preserving their signed cookies. Correctly signed stored digests/references cannot authenticate. Refresh, logout, revocation and legacy continuity are tested. MFA enrollment previously left another pre-enrollment session authenticated; the user-update hook now revokes earlier sessions before publishing the enabled flag, audits actor/roles/count, and preserves the verified replacement cookie. Real two-session/TOTP regression and desktop/mobile browser journeys pass. Development token-bearing URLs/browser diagnostics no longer forward to server logs, and Playwright captures all owned server/worker stdout. Rendered internal links/fragments are checked. No new product feature or deferred §§12/13 implementation was added.
+
+**Decisions and retained debt.** [ADR-0007](docs/adr/0007-postgresql-row-level-security.md) defers RLS; [ADR-0008](docs/adr/0008-audit-hash-chain.md) defers the optional chain. **OQ-24 remains pending legal approval**, with the explicit configurable two-year deactivated-contact default and draft legal banners; it blocks Phase 25 PASS/launch, not this Phase 24 gate. OQ-23 remains off. Nine historical credential-matrix approximations remain explicit alongside real dedicated protocol tests; no new action uses them. CSV full-result materialization before the 50000-row cap, at-least-once SMTP, pg deprecation and external-provider dependence remain documented limits. No performance deviation was needed.
+
+**Failure history and recovery.** One earlier full E2E run had 179 pass/two skips/one HQ responsive timeout with a 16-minute heartbeat gap consistent with host suspension; the unchanged case passed in 23.6 s. A later run was deliberately interrupted to repair the reproduced MFA gap. These were superseded by the complete final passing run. The report preserves focused-test/harness failures too. Stop old app/worker instances for the one-way 0039 backfill, deploy hash-aware code, retain digests on recovery; plaintext-aware downgrade requires session revocation and reauthentication.
+
+All 918 frozen source/config hashes match; HEAD/index unchanged, no unexpected/missing inherited files, no new secrets, and only .env.example tracked. The final DB has 300 students, zero QA fixture users/students, no plaintext sessions or experimental index. Owned web/worker listeners stopped. No commit, push, deployment, GitHub CI run or non-local DB operation. Phase 25 still needs production hosting/domains/email/DNS, legal/retention approval, SENTRY_DSN, operations/backup/restore ownership, legacy-data disposition and human screen-reader acceptance; see PHASE_HANDOFF.md.
+
+### Phase 23: PDF exports and export completion (PASS, 2026-12-04)
+
+Prompt 23.1 independently reverified Phase 22: guarded DB-CHECKS through 0037 and bootstrap, CHECKS (127 files / 1,273 tests), AUTHZ 21/21, E2E 150 passed / two established mobile gallery skips. The 37 inherited paths, 34 source hashes and 22 runtime ListDefinitions matched the handoff; kickoff changed no repository files.
+
+Prompt 23.2 implements additive migration 0038 (`export_job`), projected request snapshots, transactional ID-only pg-boss enqueue, worker-only PDF rendering, requester/current-grant checks for polling and download, strict 24-hour expiry, five-minute byte/snapshot purge, queued completion notifications, and a selectable PDF action on the student list. Every PDF request is audited. Cross-list menus/coverage, sensitive-export fresh authentication and student own-data exports remain Prompt 23.3.
+
+Focused validation: five parsed-PDF/integration tests pass, AUTHZ 21/21 passes, and both desktop/mobile PDF browser journeys pass (2/2). Portrait/landscape first and last pages were visually inspected. Final guarded DB-CHECKS through 0038 and bootstrap pass. CHECKS passes formatting, lint, strict typecheck, **128 files / 1,278 tests in 200.43 seconds**, and web/worker builds. AUTHZ passes **21/21 in 26.35 seconds**. Full E2E passes **152 tests / two established mobile gallery skips in 11.6 minutes**, with no failures/flaky tests. Initial authorization/database table-inventory failures were corrected without weakening assertions; the focused regression passes 69/69. All 67 frozen source/config/migration hashes match, with 40 Phase 23 paths / 71 total intended paths, nothing staged and HEAD unchanged. **Prompt 23.2 is COMPLETE; Prompt 23.3 is READY.** Phase 23 remains IN PROGRESS until 23.4. Existing esbuild/cross-spawn dependency advisories are recorded for Phase 24; no PDF dependency advisory was reported. No commit, push, deployment or non-local DB operation. Details and dependency/recovery notes: [Prompt 23.2 report](docs/reports/phase-23-prompt-23.2.md).
+
+Prompt 23.3 adds shared CSV/PDF menus across all 38 admin/HQ list routes and expands the registry to 46 definitions. Coverage explicitly classifies all 64 routes and traces actual rendered menus. Selected sensitive columns require fresh authentication; CSV/PDF audits retain actual sensitivity. Student settings supplies subject-scoped JSON/CSV for profile, links, work, metrics, readiness and academics, excluding private review notes and secrets. Three combined downloads per calendar IST day use the atomic Postgres rate-limit store. No new dependency, migration or seed change.
+
+**Prompt 23.3 COMPLETE; Prompt 23.4 READY when invoked.** Precheck matched all 67 source hashes / 71 inherited paths and reran five PDF tests. Final guarded DB-CHECKS passed migrations through 0038, DEMO seed and settings/scoring bootstrap. CHECKS passed format, lint, strict typecheck, **130 files / 1,322 tests in 208.38 seconds**, and web/worker builds. AUTHZ passed **21/21 in 27.08 seconds**. Full E2E passed **156 tests / two established mobile gallery skips in 12.4 minutes**, with no failures or flaky retries. All 40 coverage cases pass across 38 list routes / 46 registered definitions; own-data isolation, private-note exclusion, selected-column re-auth and combined IST-day quota pass.
+
+New export controls exposed ambiguous legacy DOM/browser locators. Presentation tests received router/options context; browser assertions now select semantic form controls and exact expected feedback. Assessment/landing repairs pass 4/4, session-management checks pass 6/6; failure/interruption history is retained. The last change after the full CHECKS run was one E2E notice-selector line; format/lint/typecheck were rerun afterward, and the complete browser suite then passed. Application code and all unit/integration tests remained unchanged. No assertions, timeouts, retries, scoring formulas or privacy defaults were weakened.
+
+Post-run SQL confirms actual export sensitivity and own-data success/quota audit outcomes. All **109 source/config/migration hashes** match; all **114 intended paths / 59 prompt-owned paths** are accounted for, nothing staged and HEAD unchanged. Whitespace, formatting, AST any/debug/unfinished-marker and configured-secret scans pass. No new dependency or migration, commit, push, deployment or non-local database action. No 23.3 blocker or owner input remains. Phase 23 stays IN PROGRESS until 23.4; existing dependency advisories remain for Phase 24. Full evidence, changed files and recovery: [Prompt 23.3 report](docs/reports/phase-23-prompt-23.3.md).
+
+**Prompt 23.4 final audit PASS — P23-AC-1…4 and A1–A13 met.** Re-read requirements and reviewed the full intended diff. Fixed PDF header label resolution (including the roster's `batch` key and assessment type names), foreign-campus batch/section header disclosure, private student-name narrowing in metadata, and revoked+stale requester handling (404 before re-auth). New regressions reproduced the issues before repair. The browser trace now downloads the same 237 filtered rows as CSV and PDF and explicitly checks foreign-campus denials. Parsed text size is 9 pt; current first/last student and academic pages plus the unchanged-renderer landscape fixture are readable, with no text-boundary overflow or missing context.
+
+Fresh guarded **DB-CHECKS** passed dev/test resets, migrations through 0038, DEMO seed and settings/scoring bootstrap. Final **CHECKS** passed format/lint/strict typecheck, **130 files / 1,324 tests in 212.93 seconds**, and web/worker builds. **AUTHZ 21/21** passed in 26.88 seconds. Full desktop/mobile/production **E2E 156 passed / two established mobile gallery skips in 12.3 minutes**, zero failed or flaky tests. A dedicated worker ran during CHECKS/AUTHZ and stopped cleanly; Playwright ran the real worker for all browser cases. Focused repair checks passed 51/51 and browser traces 6/6. Interrupted earlier validation is retained in the report and is not counted as a pass.
+
+Post-run SQL confirms 237-row CSV/PDF audit parity and own-data success/quota outcomes. All **109 source/config/migration hashes** match; all **115 intended paths / eight audit-owned paths** are accounted for. All 102 intended TS/TSX files pass any/debug/unfinished-marker scans. No configured secrets, application export file writes, whitespace issues, staged changes or HEAD change (`3bf9151`). No new dependency/migration/seed, scoring/privacy-default change, unrelated feature, commit, push, deployment or non-local DB operation. Existing recorded dependency advisories remain for Phase 24. No Phase 23 blocker or owner input remains. **Phase 24 Prompt 24.1 is READY in a fresh chat, subject to its independent prerequisite gate.** Evidence, actual failures/repairs and recovery: [Phase 23 final report](docs/reports/phase-23-prompt-23.4.md).
+
+### Phase 22: HQ overview, cross-campus comparison and reports (PASS, 2026-12-03)
+
+Prompt 22.1 independently reverified Phase 21: guarded DB-CHECKS plus settings/scoring bootstrap, CHECKS (**124 files / 1,258 tests**), **AUTHZ 19/19**, and **E2E 150 passed / two established gallery skips**. The 72 inherited Phase 21 paths and 65 source/migration hashes matched the handoff. HEAD subsequently advanced externally to `3bf9151` (`phase 21`), leaving a clean Phase 22 baseline; this assistant did not commit or push.
+
+Prompts 22.2–22.3 implement the HQ aggregate comparison, all required filters and charts, immutable snapshot trends, audited academic drill-downs and nine scoped reports with registered `reports.*` CSV exports. Direct comparison access is HQ-only; reports use campus grants and preserve title/field privacy. Focused validation passed **19 tests across four files**, **AUTHZ 21/21**, and **10 desktop/mobile browser journeys**, including all report routes, report 9's real CSV download, campus-admin report 2, academic audit persistence and denied scopes. Visual inspection corrected report table widths and chart labels. No dependency, schema, seed, configuration, PDF or deferred-module change.
+
+**Prompt 22.4 final audit PASS — P22-AC-1…3 met.** Re-read the requirements and reviewed the full intended diff. Repaired overlapping-session snapshot double counts, selector hydration and URL/form synchronization; aligned analytics with the existing non-archived-campus selector contract. Regression fixtures preserve student-transfer work ownership and academic privacy. The browser fixture cleanup now transactionally locks linked accounts and removes their sync/cursor children before deleting them. No formulas, privacy defaults, assertions, retries or timeouts were weakened.
+
+Fresh guarded **DB-CHECKS** passed dev/test resets and migrations through 0037, DEMO seed and settings/scoring bootstrap. **CHECKS** passed format, lint, strict typecheck, **127 files / 1,273 tests in 202.29 seconds**, and web/worker builds. **AUTHZ 21/21** passed in 29.38 seconds. Full desktop/mobile/production **E2E 150 passed / two established mobile gallery skips in 11.4 minutes**, zero failed or flaky tests. The accessible-row regression also passed **6/6 in 3.3 minutes** across three repeats per viewport. Historical host-sleep failures were retained and all gates rerun successfully.
+
+HQ comparison → scoped academic drill-down and persisted audit → campus overview → report 9 → actual CSV download passed on both viewports. Campus-admin report 2, foreign-campus page/CSV denials, HQ denials and student report denials pass. Golden fixtures cover every comparison column, all nine reports, filter/export parity, empty campuses and aggregate payload privacy. Screenshots, axe and overflow checks pass. SQL confirmed two academic drill-down audits and two report 9 export audits. All **37 intended paths / 34 source hashes** pass scope, whitespace, marker/debug and secret checks. Nothing staged; HEAD remains `3bf9151`; no commits, push, deployment or non-local operations. No schema, dependency, configuration or PDF changes.
+
+The handoff inventories all **22 registered CSV ListDefinitions**, with later export gaps explicit. No open Phase 22 defect or owner input. **Phase 23 Prompt 23.1 is READY in a fresh chat, subject to its own prerequisite verification.** Detailed evidence, actual failures/repairs, truthful history semantics and recovery: [Phase 22 report](docs/reports/phase-22-prompt-22.4.md).
 
 ### Phase 21: Campus Admin overview, follow-up, team and activity (PASS, 2026-12-03)
 

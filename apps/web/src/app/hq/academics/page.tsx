@@ -5,9 +5,11 @@ import {
   getAcademicGrid,
   getAcademicOptions,
 } from "@campus-msot/core/academics";
+import { writeAudit } from "@campus-msot/core/audit";
 import { ValidationError, NotFoundError, scopeFor } from "@campus-msot/core/authz";
 
 import { AcademicGrid } from "@/components/academics/academic-grid";
+import { ExportMenu } from "@/components/exports/export-menu";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
 
 interface AcademicPageProps {
@@ -44,6 +46,20 @@ export default async function AcademicPage({ searchParams }: AcademicPageProps) 
         })
     : { rows: [], error: null };
   const rows = loaded.rows;
+  if (p.source === "comparison" && context && !loaded.error) {
+    await writeAudit({
+      actor: { kind: "user", userId: access.data.viewer.userId },
+      action: "academic.drilldown",
+      entityType: "academic_profile",
+      campusId: context.campusId,
+      meta: {
+        source: "hq.comparison",
+        batchId: context.batchId,
+        sessionId: context.sessionId,
+        rowCount: rows.length,
+      },
+    });
+  }
   return (
     <div className="space-y-6 min-w-0">
       <div>
@@ -55,6 +71,13 @@ export default async function AcademicPage({ searchParams }: AcademicPageProps) 
           HQ-managed marks. Review changes before saving; every changed value is audited.
         </p>
       </div>
+      {context ? (
+        <ExportMenu
+          csvHref={`/api/v1/exports/academics.${context.view}.csv?${new URLSearchParams(Object.entries(context).map(([key, value]) => [key, String(value)]))}`}
+        />
+      ) : (
+        <p>Select a valid academic grid to export.</p>
+      )}
       <form className="flex flex-wrap items-end gap-3" action="/hq/academics">
         <label>
           Campus

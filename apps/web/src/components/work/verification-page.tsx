@@ -15,6 +15,7 @@ import {
 
 import { ReviewForm } from "./review-form";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { Button } from "@/components/ui/button";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/fields";
@@ -149,9 +150,10 @@ export async function VerificationPage({
         <div className="flex items-center gap-4">
           <Button type="submit">Apply filters</Button>
           <Link href={base}>Clear</Link>
-          <a className="underline" href={`/api/v1/exports/verification.csv?${params}`}>
-            Export CSV
-          </a>
+          <ExportMenu
+            csvHref={`/api/v1/exports/verification.csv?${params}`}
+            csvLabel="Export CSV"
+          />
         </div>
       </form>
       {search.saved === "1" ? (

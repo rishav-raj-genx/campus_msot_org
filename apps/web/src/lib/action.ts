@@ -7,6 +7,7 @@ import {
   type ActionHandlerArgs,
   type ActionRuntimeDeps,
 } from "@campus-msot/core/authz";
+import { withLogContext, requestIdFor } from "@campus-msot/core/log";
 
 import type { z } from "zod";
 
@@ -31,6 +32,9 @@ export function webAction<TSchema extends z.ZodType, TPolicyContext, TResult>(
 
   return async (rawInput: unknown, overrideDeps: ActionRuntimeDeps = {}) => {
     const reqHeaders = overrideDeps.headers ?? defaultDeps.headers ?? (await headers());
-    return bound(rawInput, { headers: reqHeaders, ...overrideDeps });
+    const requestId = requestIdFor(reqHeaders.get("x-request-id"));
+    return withLogContext(requestId, () =>
+      bound(rawInput, { headers: reqHeaders, requestId, ...overrideDeps }),
+    );
   };
 }

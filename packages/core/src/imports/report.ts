@@ -10,7 +10,7 @@ import { listAllImportJobRows, type ImportJobRowView, type ImportJobView } from 
 
 import type { Scope } from "../authz";
 
-function describeChange(d: ImportJobRowView["diff"][number]): string {
+export function describeImportChange(d: ImportJobRowView["diff"][number]): string {
   if (d.kind === "clear") return `${d.label}: cleared (was ${d.before ?? "empty"})`;
   if (d.kind === "set") return `${d.label}: ${d.after ?? ""}`;
   return `${d.label}: ${d.before ?? "empty"} -> ${d.after ?? "empty"}`;
@@ -37,7 +37,7 @@ const REPORT_COLUMNS = [
   {
     key: "changes",
     header: "Changes",
-    value: (r: ImportJobRowView) => r.diff.map(describeChange).join("; "),
+    value: (r: ImportJobRowView) => r.diff.map(describeImportChange).join("; "),
   },
   {
     key: "errors",

@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ImportJobListItem } from "@campus-msot/core/imports";
 import type { ReactNode } from "react";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { EmptyState } from "@/components/ui/feedback";
 
 const IST = new Intl.DateTimeFormat("en-IN", {
@@ -27,12 +28,14 @@ export function ImportUploadView({
   form,
   recent,
   canUsePhone,
+  campusId,
 }: {
   readonly zone: "admin" | "hq";
   readonly title: string;
   readonly form: ReactNode;
   readonly recent: readonly ImportJobListItem[];
   readonly canUsePhone: boolean;
+  readonly campusId?: string;
 }) {
   const columns: [string, string][] = [
     ["roll_no", "Required. Trimmed and upper-cased; matches an existing student of this campus."],
@@ -99,6 +102,9 @@ export function ImportUploadView({
         <h2 id="import-recent" className="text-lg font-semibold">
           Recent imports
         </h2>
+        <ExportMenu
+          csvHref={`/api/v1/exports/imports.csv${campusId ? `?campusId=${campusId}` : ""}`}
+        />
         {recent.length === 0 ? (
           <EmptyState
             title="No imports yet"

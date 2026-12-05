@@ -8,6 +8,7 @@ import { RetryForm } from "./retry-form";
 
 import type { Metadata } from "next";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { Notice } from "@/components/ui/notice";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -43,6 +44,15 @@ export default async function JobsPage({ searchParams }: JobsPageProps) {
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
+          <div className="flex flex-wrap gap-3">
+            {["queues", "runs", "failures", "workers", "adapters"].map((key) => (
+              <ExportMenu
+                key={key}
+                csvLabel={`Export ${key} CSV`}
+                csvHref={`/api/v1/exports/jobs.${key}.csv`}
+              />
+            ))}
+          </div>
           <h1 className="text-2xl font-semibold">Jobs</h1>
           <p className="text-sm text-text-muted">
             Queue activity, worker health and recent runs. All times are IST.

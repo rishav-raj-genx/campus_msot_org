@@ -12,6 +12,7 @@ import {
   type Scope,
   type Viewer,
 } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal";
 import { defineList, type ListQuery } from "../list";
 import {
@@ -380,30 +381,32 @@ export async function listAdminOpportunities(scope: Scope, db: Executor = getDb(
 }
 
 export async function getAdminOpportunity(scope: Scope, id: string, db: Executor = getDb()) {
-  const [row] = await db
-    .select()
-    .from(schema.opportunity)
-    .where(and(eq(schema.opportunity.id, id), adminVisible(scope)))
-    .limit(1);
-  if (!row) throw new NotFoundError("Opportunity not found.");
-  const targets = await db
-    .select({ campusId: schema.opportunityTargetCampus.campusId })
-    .from(schema.opportunityTargetCampus)
-    .where(eq(schema.opportunityTargetCampus.opportunityId, id));
-  const [creator] = await db
-    .select({ name: schema.user.name })
-    .from(schema.user)
-    .where(eq(schema.user.id, row.createdBy));
-  const [updater] = await db
-    .select({ name: schema.user.name })
-    .from(schema.user)
-    .where(eq(schema.user.id, row.updatedBy));
-  return {
-    ...row,
-    targetCampusIds: targets.map((target) => target.campusId),
-    creatorName: creator?.name ?? "Unknown",
-    updaterName: updater?.name ?? "Unknown",
-  };
+  return auditedRead(scope, id, db, async () => {
+    const [row] = await db
+      .select()
+      .from(schema.opportunity)
+      .where(and(eq(schema.opportunity.id, id), adminVisible(scope)))
+      .limit(1);
+    if (!row) throw new NotFoundError("Opportunity not found.");
+    const targets = await db
+      .select({ campusId: schema.opportunityTargetCampus.campusId })
+      .from(schema.opportunityTargetCampus)
+      .where(eq(schema.opportunityTargetCampus.opportunityId, id));
+    const [creator] = await db
+      .select({ name: schema.user.name })
+      .from(schema.user)
+      .where(eq(schema.user.id, row.createdBy));
+    const [updater] = await db
+      .select({ name: schema.user.name })
+      .from(schema.user)
+      .where(eq(schema.user.id, row.updatedBy));
+    return {
+      ...row,
+      targetCampusIds: targets.map((target) => target.campusId),
+      creatorName: creator?.name ?? "Unknown",
+      updaterName: updater?.name ?? "Unknown",
+    };
+  });
 }
 
 export async function listOpportunityCampuses(scope: Scope, db: Executor = getDb()) {

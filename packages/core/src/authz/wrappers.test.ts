@@ -214,6 +214,7 @@ describe("routeHandler() wrapper", () => {
     ({ policy }) => Promise.resolve(Response.json({ ok: true, campusIds: policy.scope.campusIds })),
     {
       db: fakeDb,
+      expectedOrigin: "https://portal.mirai.test",
       withTransaction: (fn) => fn(fakeTx),
       writeAudit: () => Promise.resolve({} as never),
       recordAuthzDenied: () => Promise.resolve(true),
@@ -275,6 +276,58 @@ describe("routeHandler() wrapper", () => {
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     expect(okRes.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE"])(
+    "rejects hostile, null and conflicting Origins for %s before policy execution",
+    async (method) => {
+      for (const origin of [
+        "https://evil.example",
+        "null",
+        "https://portal.mirai.test.evil.example",
+      ]) {
+        const response = await endpoint(
+          new Request("https://portal.mirai.test/api/v1/students", {
+            method,
+            headers: {
+              origin,
+              referer: "https://portal.mirai.test/admin",
+              "content-type": "application/json",
+            },
+            body: "{}",
+          }),
+          { getViewer: () => Promise.resolve(caG) },
+        );
+        expect(response.status).toBe(403);
+      }
+    },
+  );
+
+  it("pins production CSRF to configured origin even when the request URL and forwarded host agree with the attacker", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_BASE_URL", "https://portal.mirai.test");
+    try {
+      const guarded = routeHandler(
+        { key: "test.production-origin", module: "students", policy: () => ({}) },
+        z.object({}),
+        () => Promise.resolve(Response.json({ ok: true })),
+        { db: fakeDb, getViewer: () => Promise.resolve(caG), withTransaction: (fn) => fn(fakeTx) },
+      );
+      const response = await guarded(
+        new Request("https://evil.example/api/v1/test", {
+          method: "POST",
+          headers: {
+            origin: "https://evil.example",
+            "x-forwarded-host": "evil.example",
+            "content-type": "application/json",
+          },
+          body: "{}",
+        }),
+      );
+      expect(response.status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("maps 401/403/409/422 cleanly and returns no data on unauthenticated", async () => {

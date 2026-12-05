@@ -43,6 +43,7 @@ export const SNAPSHOT_EXPORT = registerExportList({
       key,
       header: key,
       audience: "super_admin" as const,
+      sensitive: key === "academics",
       value: (row: Awaited<ReturnType<typeof getSnapshotRows>>[number]) => row[key],
     })),
     {

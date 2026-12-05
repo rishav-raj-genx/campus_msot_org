@@ -68,6 +68,7 @@ const MODAL_SIZES = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl" } as const
 export interface ModalProps extends DialogBaseProps {
   size?: keyof typeof MODAL_SIZES;
   onOpenAutoFocus?: (event: Event) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 export function Modal({
@@ -83,6 +84,7 @@ export function Modal({
   size = "md",
   className,
   onOpenAutoFocus,
+  onCloseAutoFocus,
 }: ModalProps) {
   return (
     <Dialog.Root open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
@@ -91,6 +93,7 @@ export function Modal({
         <Dialog.Overlay className={overlayClasses} />
         <Dialog.Content
           onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={onCloseAutoFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
           className={cn(
             "fixed top-[50dvh] left-[50vw] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden",

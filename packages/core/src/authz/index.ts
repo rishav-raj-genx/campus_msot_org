@@ -116,3 +116,4 @@ export {
   type ProfileCompletenessInput,
   type ViewerResolutionDeps,
 } from "./viewer";
+export { auditedRead, auditReadDenial } from "./read-audit";

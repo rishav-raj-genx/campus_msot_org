@@ -75,7 +75,7 @@ export interface DataTableProps<TData> {
   /** Per-row actions, e.g. a DropdownMenu; rendered in a final "Actions" column. */
   rowActions?: (row: TData) => ReactNode;
   /** Export button(s), placed in the toolbar. */
-  exportSlot?: ReactNode;
+  exportSlot?: ReactNode | ((visibleColumns: readonly DataTableColumn<TData>[]) => ReactNode);
   /** Filters or search, placed at the start of the toolbar. */
   toolbar?: ReactNode;
   loading?: boolean;
@@ -192,7 +192,7 @@ export function DataTable<TData extends RowData>({
           {toolbar}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {exportSlot}
+          {typeof exportSlot === "function" ? exportSlot(visibleColumns) : exportSlot}
           {hideableColumns.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

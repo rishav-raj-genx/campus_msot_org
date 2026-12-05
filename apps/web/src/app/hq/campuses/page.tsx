@@ -5,6 +5,7 @@ import { CampusTable } from "./campus-table";
 
 import type { Metadata } from "next";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { readHqCampusFilter } from "@/lib/hq-campus-filter";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
 
@@ -33,6 +34,9 @@ export default async function HqCampusesPage() {
         </p>
       </div>
 
+      <ExportMenu
+        csvHref={`/api/v1/exports/campuses.csv${selected ? `?campusId=${selected.id}` : ""}`}
+      />
       <section aria-labelledby="campus-list-heading" className="flex flex-col gap-3">
         <h2 id="campus-list-heading" className="text-xl font-semibold">
           All campuses{selected ? ` · filtered to ${selected.label}` : ""}

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 import { eq, inArray } from "drizzle-orm";
 
+import { REPORT_KEYS, REPORT_TITLES } from "@campus-msot/core/list";
 import { schema } from "@campus-msot/db";
 import {
   makeBatch,
@@ -33,6 +35,11 @@ test("campus overview aggregates, every tile destination, mobile layout and HQ s
   const remoteCampus = await makeCampus(db, {
     slug: `demo-remote-${tag}`,
     name: `DEMO Remote ${tag}`,
+  });
+  const inactiveCampus = await makeCampus(db, {
+    slug: `demo-inactive-${tag}`,
+    name: `DEMO Inactive ${tag}`,
+    status: "inactive",
   });
   const batch = await makeBatch(db, campus.id, { label: "DEMO Overview batch" });
   const local = await makeStudent(db, campus.id, {
@@ -135,6 +142,26 @@ test("campus overview aggregates, every tile destination, mobile layout and HQ s
     await expect(value("verification-pending")).toHaveAttribute("value", "1");
     await expect(value("verification-overdue")).toHaveAttribute("value", "1");
     await expect(value("followup-count")).toHaveAttribute("value", "2");
+    await page.goto("/admin/reports/readiness");
+    await expect(
+      page.getByRole("heading", { name: REPORT_TITLES.readiness, exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Report table" })).toContainText(
+      "DEMO Overview batch",
+    );
+    expect(await page.content()).not.toContain(remote.fullName);
+    await page.goto(`/admin/reports/readiness?campusId=${remoteCampus.id}`);
+    await expect(
+      page.getByText("Campus Admins assigned to this campus.", { exact: false }),
+    ).toBeVisible();
+    expect(
+      (
+        await page.request.get(`/api/v1/exports/reports.readiness.csv?campusId=${remoteCampus.id}`)
+      ).status(),
+    ).toBe(403);
+    await page.goto("/hq/reports/readiness");
+    await expect(page.locator("[data-report]")).toHaveCount(0);
+    await page.goto("/admin");
     await expect(value("schedule-deadlines")).toHaveAttribute("value", "1");
     await expect(value("schedule-events")).toHaveAttribute("value", "1");
     await expect(
@@ -192,6 +219,51 @@ test("campus overview aggregates, every tile destination, mobile layout and HQ s
     try {
       await page.goto("/hq");
       await page.getByLabel("Campus filter").selectOption(campus.id);
+      await expect(
+        page.getByRole("form", { name: "Analytics filters" }).getByLabel("Campus", { exact: true }),
+      ).toHaveValue(campus.id);
+      const comparison = page.getByRole("row").filter({
+        has: page.getByRole("rowheader", { name: campus.name, exact: true }),
+      });
+      await expect(comparison.locator('[data-metric="students"]')).toHaveText("2");
+      await expect(comparison.locator('[data-metric="leetcodeMedian"]')).toHaveText("123");
+      await expect(page.locator(`[data-comparison-campus="${remoteCampus.id}"]`)).toHaveCount(0);
+      expect(await seriousAxeViolations(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(
+        false,
+      );
+      await page.screenshot({
+        path: `/tmp/p22-comparison-${testInfo.project.name}.png`,
+        fullPage: true,
+      });
+      const academicLink = comparison.getByRole("link", { name: "Academic records (audited)" });
+      await academicLink.click({ timeout: 15_000 });
+      await expect(
+        page.getByRole("heading", { name: "Academic records", exact: true }),
+      ).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            (
+              await db
+                .select()
+                .from(schema.auditLog)
+                .where(eq(schema.auditLog.action, "academic.drilldown"))
+            ).filter((row) => row.actorUserId === hq.userId && row.campusId === campus.id).length,
+        )
+        .toBeGreaterThan(0);
+      await page.goto("/hq");
+      const filters = page.getByRole("form", { name: "Analytics filters" });
+      await filters.getByLabel("Platform", { exact: true }).selectOption("leetcode");
+      await filters.getByRole("button", { name: "Apply filters" }).click();
+      await expect(comparison.locator('[data-metric="students"]')).toHaveText("1");
+      await page.getByLabel("Campus filter").selectOption(remoteCampus.id);
+      await expect(page).toHaveURL(new RegExp(`campusId=${remoteCampus.id}`));
+      await expect(page.locator(`[data-comparison-campus="${remoteCampus.id}"]`)).toHaveCount(1);
+      await expect(comparison).toHaveCount(0);
+      await page.getByLabel("Campus filter").selectOption(campus.id);
+      await expect(page).toHaveURL(new RegExp(`campusId=${campus.id}`));
+      await page.goto("/hq");
       await page
         .getByRole("link", { name: `View ${campus.name} campus overview (read-only)` })
         .click();
@@ -206,6 +278,50 @@ test("campus overview aggregates, every tile destination, mobile layout and HQ s
         expect(href).toMatch(/^\/hq\//);
         expect(new URL(href!, "https://example.test").searchParams.get("campusId")).toBe(campus.id);
       }
+      await page.goto("/hq/reports");
+      await page
+        .getByRole("link", { name: `9. ${REPORT_TITLES["action-required"]}`, exact: true })
+        .click();
+      await expect(page.locator("[data-report-total]")).toHaveText("2 rows");
+      await expect(page.getByRole("region", { name: "Report table" })).toContainText(
+        local.fullName,
+      );
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("link", { name: "Export filtered CSV" }).click(),
+      ]);
+      const downloaded = await download.path();
+      if (!downloaded) throw new Error("Missing report CSV download");
+      const csv = await readFile(downloaded, "utf8");
+      expect(csv).toContain(local.fullName);
+      expect(csv).not.toContain(remote.fullName);
+      expect(csv).toContain("incomplete_profile");
+      for (const key of REPORT_KEYS) {
+        await page.goto(`/hq/reports/${key}`);
+        await expect(
+          page.getByRole("heading", { name: REPORT_TITLES[key], exact: true }),
+        ).toBeVisible();
+        await expect(page.getByRole("region", { name: "Report table" })).toBeVisible();
+        await expect(page.getByRole("figure")).toHaveCount(1);
+      }
+      expect(await seriousAxeViolations(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(
+        false,
+      );
+      await page.screenshot({
+        path: `/tmp/p22-report9-${testInfo.project.name}.png`,
+        fullPage: true,
+      });
+      await page.getByLabel("Campus filter").selectOption(inactiveCampus.id);
+      await expect(page.locator("[data-report-total]")).toHaveText("0 rows");
+      await page.goto("/hq/reports/readiness");
+      await expect(
+        page.getByRole("form", { name: "Analytics filters" }).getByLabel("Campus", { exact: true }),
+      ).toHaveValue(inactiveCampus.id);
+      await expect(page.locator("[data-report-total]")).toHaveText("0 rows");
+      await page.getByLabel("Campus filter").selectOption(campus.id);
+      await expect(page.locator("[data-report-total]")).not.toHaveText("0 rows");
+      await page.goto("/hq/campus-overview");
       expect(await seriousAxeViolations(page)).toEqual([]);
       await page.getByLabel("Campus filter").selectOption(remoteCampus.id);
       await expect(page.getByRole("heading", { level: 1, name: remoteCampus.name })).toBeVisible();
@@ -237,7 +353,9 @@ test("campus overview aggregates, every tile destination, mobile layout and HQ s
       .where(inArray(schema.student.id, [local.id, invited.id, remote.id]));
     await removeUser(db, admin.userId);
     await db.delete(schema.batch).where(eq(schema.batch.id, batch.id));
-    await db.delete(schema.campus).where(inArray(schema.campus.id, [campus.id, remoteCampus.id]));
+    await db
+      .delete(schema.campus)
+      .where(inArray(schema.campus.id, [campus.id, remoteCampus.id, inactiveCampus.id]));
     await pool.end();
   }
 });

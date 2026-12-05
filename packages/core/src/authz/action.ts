@@ -4,7 +4,7 @@ import { getDb, withTransaction, type Executor, type Transaction } from "@campus
 
 import { writeAudit, type AuditActor, type AuditRow, type WriteAuditInput } from "../audit";
 import { recordAuthzDenied, type RecordAuthzDeniedOptions } from "./audit-denied";
-import { ForbiddenError, UnauthenticatedError, ValidationError } from "./errors";
+import { ForbiddenError, NotFoundError, UnauthenticatedError, ValidationError } from "./errors";
 import { scopeFor, type Scope, type ScopeForOptions } from "./scope";
 import { getViewer } from "./viewer";
 
@@ -200,7 +200,13 @@ export async function handlePolicyWithDs1Audit<TPolicyContext>(
   try {
     return await runPolicy();
   } catch (error) {
-    if (error instanceof ForbiddenError && error.reason === "campus_scope_mismatch") {
+    if (error instanceof ForbiddenError || error instanceof NotFoundError) {
+      const target =
+        input && typeof input === "object"
+          ? Object.entries(input as Record<string, unknown>).find(
+              ([key, value]) => /^(id|.*Id)$/.test(key) && typeof value === "string",
+            )?.[1]
+          : null;
       await config.recordDenied(
         {
           viewer,
@@ -208,7 +214,9 @@ export async function handlePolicyWithDs1Audit<TPolicyContext>(
           module: config.module,
           assignedCampusId: assignedCampusIdFromViewer(viewer),
           requestedCampusId: extractRequestedCampusId(input),
-          detail: error.message,
+          entityId: typeof target === "string" ? target : null,
+          reason: error instanceof ForbiddenError ? (error.reason ?? "forbidden") : "not_found",
+          detail: "Access denied.",
           requestId: config.requestId ?? null,
         },
         { db: config.db },
@@ -287,36 +295,48 @@ export function action<TSchema extends z.ZodType, TPolicyContext, TResult>(
     );
 
     // 4 & 5. Transaction + audited write
-    const result = await runTx(async (tx) => {
-      const outcome = await handler({
-        viewer,
-        input: parsedInput,
-        policy: policyContext,
-        tx,
-        headers: deps.headers ?? null,
+    const result = await handlePolicyWithDs1Audit(
+      viewer,
+      parsedInput,
+      {
+        key: config.key,
+        module: config.module,
+        db,
         requestId: deps.requestId ?? null,
-      });
-
-      if (config.audit) {
-        const auditCtx = { viewer, input: parsedInput, policy: policyContext, result: outcome };
-        await auditWriter(
-          {
-            actor: auditActorFromViewer(viewer),
-            action: config.audit.action,
-            entityType: config.audit.entityType,
-            entityId: config.audit.entityId?.(auditCtx) ?? null,
-            campusId: config.audit.campusId?.(auditCtx) ?? assignedCampusIdFromViewer(viewer),
-            before: config.audit.before?.(auditCtx),
-            after: config.audit.after?.(auditCtx),
-            meta: config.audit.meta?.(auditCtx),
+        recordDenied: deniedRecorder,
+      },
+      () =>
+        runTx(async (tx) => {
+          const outcome = await handler({
+            viewer,
+            input: parsedInput,
+            policy: policyContext,
+            tx,
+            headers: deps.headers ?? null,
             requestId: deps.requestId ?? null,
-          },
-          tx,
-        );
-      }
+          });
 
-      return outcome;
-    });
+          if (config.audit) {
+            const auditCtx = { viewer, input: parsedInput, policy: policyContext, result: outcome };
+            await auditWriter(
+              {
+                actor: auditActorFromViewer(viewer),
+                action: config.audit.action,
+                entityType: config.audit.entityType,
+                entityId: config.audit.entityId?.(auditCtx) ?? null,
+                campusId: config.audit.campusId?.(auditCtx) ?? assignedCampusIdFromViewer(viewer),
+                before: config.audit.before?.(auditCtx),
+                after: config.audit.after?.(auditCtx),
+                meta: config.audit.meta?.(auditCtx),
+                requestId: deps.requestId ?? null,
+              },
+              tx,
+            );
+          }
+
+          return outcome;
+        }),
+    );
 
     // 6. Revalidate tags after transaction commits
     if (tagRevalidator && config.tags) {

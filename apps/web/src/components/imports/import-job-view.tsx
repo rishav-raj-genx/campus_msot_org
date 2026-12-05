@@ -4,6 +4,7 @@ import type { ImportJobRowView, ImportJobView, ImportRowAction } from "@campus-m
 
 import { AcademicImportConfirmForm } from "@/components/academics/academic-import-form";
 import { AssessmentImportConfirm } from "@/components/assessments/assessment-grid";
+import { ExportMenu } from "@/components/exports/export-menu";
 import { ImportConfirmForm, ImportSendActivationsForm } from "@/components/imports/import-forms";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState, StatTile } from "@/components/ui/feedback";
@@ -255,13 +256,10 @@ export function ImportJobView({
           </p>
         ) : null}
         <div>
-          <a
-            href={`/api/v1/imports/${job.id}/report`}
-            download
-            className={buttonClasses("secondary", "sm")}
-          >
-            Download report (CSV)
-          </a>
+          <ExportMenu
+            csvLabel="Download report (CSV)"
+            csvHref={`/api/v1/exports/imports.rows.csv?jobId=${job.id}&humanHeaders=true`}
+          />
         </div>
       </section>
 

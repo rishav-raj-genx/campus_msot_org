@@ -1,8 +1,33 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AuthConfigError, createAuth, hashIpAddress } from "./instance";
+import { AuthConfigError, createAuth, hashIpAddress, extractClientIp } from "./instance";
 
 import type { getDb } from "@campus-msot/db";
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("trusted ingress IP headers", () => {
+  it("does not let production callers rotate untrusted headers to evade the shared bucket", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_TRUST_PROXY_HEADERS", undefined);
+    for (const ip of ["203.0.113.1", "203.0.113.2", "203.0.113.3"])
+      expect(extractClientIp(new Headers({ "x-real-ip": ip, "x-forwarded-for": ip }))).toBe(
+        "local",
+      );
+  });
+  it("accepts validated ingress headers only with explicit production trust and honors explicit local distrust", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AUTH_TRUST_PROXY_HEADERS", "true");
+    expect(extractClientIp(new Headers({ "x-real-ip": "203.0.113.2" }))).toBe("203.0.113.2");
+    expect(extractClientIp(new Headers({ "x-forwarded-for": "2001:db8::1, 203.0.113.2" }))).toBe(
+      "2001:db8::1",
+    );
+    expect(extractClientIp(new Headers({ "x-real-ip": "forged" }))).toBe("local");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("AUTH_TRUST_PROXY_HEADERS", "false");
+    expect(extractClientIp(new Headers({ "x-real-ip": "203.0.113.2" }))).toBe("local");
+  });
+});
 
 describe("createAuth", () => {
   it("refuses a missing or short secret instead of using Better Auth's built-in fallback", () => {

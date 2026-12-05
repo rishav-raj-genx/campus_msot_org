@@ -20,6 +20,7 @@ export interface AuthzDeniedInput {
   readonly entityType?: string;
   readonly entityId?: string | null;
   readonly detail?: string;
+  readonly reason?: string;
   readonly requestId?: string | null;
   readonly ipHash?: string | null;
   readonly userAgent?: string | null;
@@ -91,7 +92,7 @@ export async function recordAuthzDenied(
       entityId: input.entityId ?? null,
       campusId: input.assignedCampusId ?? null,
       meta: {
-        reason: "campus_scope_mismatch",
+        reason: input.reason ?? "campus_scope_mismatch",
         actionKey: input.actionKey,
         module: input.module,
         assignedCampusId: input.assignedCampusId ?? null,

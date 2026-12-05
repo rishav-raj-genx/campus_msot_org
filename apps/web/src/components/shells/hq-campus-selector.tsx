@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useTransition } from "react";
+import { useId, useSyncExternalStore, useTransition } from "react";
 
 import { ChevronDownIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
@@ -12,6 +12,9 @@ export interface HqCampusSelectorOption {
 }
 
 const COOKIE = "msot.hq_campus";
+const subscribeToHydration = (): (() => void) => () => undefined;
+const clientHydrated = (): boolean => true;
+const serverHydrated = (): boolean => false;
 
 /**
  * "All campuses / one campus" filter in the HQ top bar (DS-5). It only sets a cookie and refreshes
@@ -27,6 +30,7 @@ export function HqCampusSelector({
   const id = useId();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const hydrated = useSyncExternalStore(subscribeToHydration, clientHydrated, serverHydrated);
 
   function onChange(value: string) {
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
@@ -37,6 +41,16 @@ export function HqCampusSelector({
       if (window.location.pathname === "/hq/verification" && window.location.search) {
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Reload the shared layout after changing its cookie and clearing queue parameters.
         window.location.assign("/hq/verification");
+      } else if (
+        (window.location.pathname === "/hq" ||
+          window.location.pathname.startsWith("/hq/reports/")) &&
+        window.location.search
+      ) {
+        const params = new URLSearchParams(window.location.search);
+        params.set("campusId", value);
+        for (const key of ["batchId", "sectionId", "page"]) params.delete(key);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Reload synchronizes the HQ cookie, shared layout and analytics URL filter.
+        window.location.assign(`${window.location.pathname}?${params}`);
       } else router.refresh();
     });
   }
@@ -50,8 +64,9 @@ export function HqCampusSelector({
         <select
           id={id}
           value={selectedId ?? ""}
+          disabled={!hydrated || pending}
           onChange={(event) => onChange(event.target.value)}
-          aria-busy={pending}
+          aria-busy={!hydrated || pending}
           className={cn(
             "h-9 max-w-40 appearance-none truncate rounded-control border border-border-strong bg-surface-raised pr-8 pl-2 text-sm sm:max-w-64",
             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",

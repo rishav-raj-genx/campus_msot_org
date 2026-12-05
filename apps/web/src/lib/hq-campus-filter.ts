@@ -10,9 +10,9 @@ import type { HqCampusOption } from "@campus-msot/core/dal";
 export const HQ_CAMPUS_COOKIE = "msot.hq_campus";
 
 /** The selected campus if the cookie names a selectable (non-archived) campus, else null (= all). */
-export async function readHqCampusFilter(
-  options: readonly HqCampusOption[],
-): Promise<HqCampusOption | null> {
+export async function readHqCampusFilter<T extends Pick<HqCampusOption, "id" | "label">>(
+  options: readonly T[],
+): Promise<T | null> {
   const value = (await cookies()).get(HQ_CAMPUS_COOKIE)?.value;
   if (!value) return null;
   return options.find((option) => option.id === value) ?? null;

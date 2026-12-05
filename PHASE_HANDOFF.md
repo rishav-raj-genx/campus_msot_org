@@ -1,49 +1,64 @@
-# Phase handoff: Phase 21 PASS; Phase 22 kickoff READY
+# Final Project Handoff: Campus MSOT (Phase 25 · Prompt 25.5)
 
-Date: 2026-12-03 (Asia/Kolkata). Branch `phase-15-progress`, HEAD `6816eb6` (`phase 20`). **Phase 21 Prompt 21.4 final audit PASS; P21-AC-1…5 met.** Phase 22 has not started. All work remains unstaged/uncommitted; no commit, push, deployment or non-local database operation.
+**Date:** 2026-12-05 (Asia/Kolkata)
+**Verdict:** **Phases 1–24 PASS; Phase 25 BLOCKED on missing owner inputs** (not `PASS`). All current-scope local builds, security/IDOR/audit suites, container/runtime checks, encrypted restore drill, and full uninterrupted E2E (`189 passed`, `2` existing mobile gallery skips, `0` failures) pass. No commit, push, image publication, staging/production deployment, or non-local DB operation has been performed.
 
-## Repository state and next action
+Branch `phase-15-progress`, HEAD `3bf9151c3bf4adc5bf3759652f371b02678f75d6`.
 
-**72 intended Phase 21 paths**, including **64 TS/TSX files**, remain changed/untracked. The final audit changed 12 paths; 60 inherited paths are byte-for-byte unchanged. Complete inventory: `/tmp/p21-4-changed-paths.json`. Tested source hashes: `/tmp/p21-4-source-hashes.json` (64 TS/TSX files plus migration SQL); pre-audit baseline: `/tmp/p21-4-baseline.json`. No dependency or Next/Playwright configuration changes.
+## 1. Architecture summary
 
-Start **Phase 22 Prompt 22.1 in a fresh chat** using prompts.md. Compare the current branch/head/worktree with this handoff, re-read its required plan sections and independently rerun all Phase 21 gates before implementing Phase 22. Do not infer PASS from this document alone. Comparison/report implementation belongs to Phase 22; PDF remains Phase 23. No deferred module work is authorized.
+pnpm TypeScript (`strict`) monorepo targeting Node `>=22.13` and PostgreSQL `>=16` (local/CI PostgreSQL `17`):
 
-## Delivered interfaces and decisions
+- **`apps/web`** — Next.js `16.4.6` App Router + React `19.3.1` + Tailwind v4 + Radix UI. Uses `src/proxy.ts` for zone guards (`/app` student portal, `/admin` campus admin, `/hq` Super Admin, `/mfa/*` enforcement, legacy `308` redirects, `/blogs*` `410`, and `RESERVED_PRACTICE_ROUTES` redirects to `/practice`). Standalone production build runs via `apps/web/scripts/start-production.ts` (pre-validates env before booting Next) in a multi-stage non-root (`node`, UID `1000`) image (`apps/web/Dockerfile`), exposing `/api/health` and DB-checked `/api/ready`.
+- **`apps/worker`** — Standalone `pg-boss` worker bundled via `esbuild` in a multi-stage non-root (`node`, UID `1000`) image (`apps/worker/Dockerfile`). Executes background email notifications, Codeforces/GitHub sync jobs, readiness recomputation (with 60 s debounce) and quarterly snapshots, PDF export rendering (bytes purged after 5 min, metadata expired at 24 h), and daily maintenance purge jobs.
+- **`packages/db`** — Drizzle ORM schema across tenancy, identity/auth, students, academics, assessments, work/verification, platforms/GitHub/metrics, readiness/snapshots, opportunities, events/clubs/landing, exports, notifications, and operations. `40` migrations (`0000`–`0039`), including `0039_session_token_digests` (irreversible SHA-256 session-token digest backfill; never downgrade to plaintext-session code). Separate `release-migrate.ts` entry point uses `DATABASE_URL_MIGRATOR`; runtime `campus_app` role has no DDL rights and cannot `UPDATE`/`DELETE`/`TRUNCATE` `audit_log`. Guarded `db:reset:local` refuses non-local or non-`_dev`/`_test` databases; `seed:prod-bootstrap` seeds only `14` settings and `9` assessment types with `0` users/students.
+- **`packages/core`** — Domain logic and Data Access Layer (`dal/`), Better Auth integration (`auth/`), RBAC/ABAC authorization (`authz/`: `getViewer`, `can`, `scopeFor`, branded `Scope`, `action()`, `route-handler.ts`, `route-manifest.ts`, `audit-denied.ts`, field projectors), readiness scoring engine (`scoring/`), CSV/PDF export registry (`exports/`, 46 `ListDefinition`s + subject own-data export), dry-run/transactional CSV imports (`imports/`), structured pino logging with request-ID correlation and PII redaction (`log/`), and Sentry scrubbing (`observability/`).
+- **`packages/integrations`** — Provider adapter contracts (`adapters/`, `data-state.ts`, `sync/`), public-API Codeforces client + canary, and GitHub OAuth/sync client. LeetCode/CodeChef/GFG/HackerRank default to manual-verified mode.
+- **`packages/config`** — Shared ESLint, Prettier, `tsconfig.base.json`, and strict Zod env validation (`loadServerEnv` / `loadPublicEnv`, failing with missing variable names only).
 
-- `/admin` uses nine campus-scoped SQL aggregates with live StatTiles, Recharts/text equivalents and filtered drill-downs. HQ selects one campus and opens the shared read-only `/hq/campus-overview`; HQ scope stays `all`. Top-five and preview lists are bounded in SQL. Pending PR disqualifications are explicitly Not available because the existing model applies disqualifications immediately.
-- `dal/overview-predicates.ts` shares follow-up branches between count, roster, preview, full list and CSV. `/admin/followup` and registered `followup` CSV return one row per active/invited student, reason codes, assessment/platform details and next steps. Staff academic reasons obey HQ/student privacy; President/VP never receive them. Attendance is flagged **strictly below 75%**, excluding exactly 75%.
-- `/admin/team` lists active campus-admin grants, titles/names and real persistent login/activity timestamps, read-only. Unknown values display Not recorded. Migration **0037_quiet_next_avengers** adds nullable `user.last_login_at` and `last_activity_at`, backfilled from retained sessions. Authenticated viewer activity writes occur after session/MFA checks, monotonically, with a one-minute activity-write threshold; logout does not erase history.
-- `/admin/activity` projects registered, permitted non-sensitive fields before HTML/CSV serialization. Academic diffs, sensitive/unknown nested payloads and metadata are excluded for all campus-admin titles. `/hq/audit` includes all campuses, academic diffs and scrubbed context with actor/action/entity/IST-date/campus filters, including archived campuses. Registered `audit` CSV uses identical scope/filter/projection. Runtime audit storage remains insert-only.
-- The final audit repaired the activity tile's window mismatch: both overview activity tiles pass validated `recentDays=30`; page, pagination and CSV share it. Filter submissions retain the shortcut; explicit IST dates replace it. Foreign-campus overrides on `/admin` now also record `authz.denied` through the existing operational scope helper.
-- `list/operations.ts` defines the URL contracts; `exports/operations.ts` registers exports. The pure `exports/limits.ts` keeps CSV serialization out of the worker graph. Existing scoring formulas, role rights and privacy defaults are unchanged. OQ-04/OQ-12 defaults remain in force; no Phase 21 owner input remains outstanding.
+## 2. Operations, architecture, and QA docs index
 
-## Final verification evidence
+### Operations runbooks (`docs/ops/`)
 
-All final gates exited **0** against frozen implementation source:
+- [`docs/ops/deploy.md`](docs/ops/deploy.md) — Staging release, separate migration step (`release-migrate.ts`), rolling rollout, migration `0039` constraints, and rollback procedure.
+- [`docs/ops/restore.md`](docs/ops/restore.md) — Encrypted logical backups (`age`), PITR target configuration, and recovery steps (RTO `4 h` / RPO `15 min` pending owner confirmation).
+- [`docs/ops/incident-response.md`](docs/ops/incident-response.md) — Triage, containment, severity escalation, and required OQ-14 operator contacts.
+- [`docs/ops/platform-api-breakage.md`](docs/ops/platform-api-breakage.md) — Inspecting `/hq/jobs`, preserving last-known-good metrics/freshness on Codeforces/GitHub outages, and manual-mode handling.
+- [`docs/ops/credential-rotation.md`](docs/ops/credential-rotation.md) — Inventory and rotation procedures for `BETTER_AUTH_SECRET`, DB, SMTP, GitHub, and Sentry credentials (noting no automatic MFA rekey tool).
+- [`docs/ops/bulk-import-mistakes.md`](docs/ops/bulk-import-mistakes.md) — Containing bad roster/academic/assessment imports using import job IDs and audit trails.
+- [`docs/ops/start-of-term.md`](docs/ops/start-of-term.md) — Term rollover checklist: pre-term recovery point, academic structure/year map, roster imports, and domain verification.
 
-| Gate      | Actual result                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| DB-CHECKS | Guarded disposable local reset, migrations through 0037, DEMO seed and settings/scoring bootstrap; full tests below passed afterward |
-| CHECKS    | Format/lint/strict typecheck, **124 files / 1,258 tests** (187.97 seconds), web/worker builds                                        |
-| AUTHZ     | **19/19** (24.41 seconds), including actual scoped reads/CSV, tiering/redaction and audited campus tampering                         |
-| E2E       | **150 passed / two established mobile gallery skips in 10.7 minutes**, desktop/390 px mobile/production; zero failures/flaky tests   |
+### Automation, local production, ADRs, and QA
 
-Focused repair tests passed **26/26**; both overview/operational browser journeys on both viewports passed **4/4 in 1.4 minutes**; audit-window presentation assertions passed **3/3**. The combined trace starts at `/admin`, follows the backlog to verify a real synthetic item, asserts persisted status/reviewer/private note and reduced backlog, then follow-up CSV, team and activity. It checks another campus's exclusion, President academic-reason denial, campus-admin denial at `/hq/audit`, HQ filters/export, axe and no overflow. The test checks the queued readiness job because recomputation intentionally waits 60 seconds; scheduling is unchanged. Synthetic child rows/jobs are cleaned up.
+- **CI/CD & scripts:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (checks, tests, ops tests, image builds), [`.github/workflows/release.yml`](.github/workflows/release.yml) (disabled-by-default manual release orchestration), [`scripts/release/rollout.sh`](scripts/release/rollout.sh), [`scripts/backup/pg-dump.sh`](scripts/backup/pg-dump.sh) (encrypted `age` dump, 30 daily / 12 monthly retention), [`scripts/backup/restore-drill.mjs`](scripts/backup/restore-drill.mjs), [`compose.production.yml`](compose.production.yml), and [`docs/production-local.md`](docs/production-local.md).
+- **Architecture Decision Records (`docs/adr/`):** [`0001`](docs/adr/0001-stack-and-monorepo.md) stack/monorepo, [`0002`](docs/adr/0002-postgresql-and-drizzle.md) PostgreSQL/Drizzle, [`0003`](docs/adr/0003-better-auth-and-db-sessions.md) Better Auth/DB sessions, [`0004`](docs/adr/0004-pg-boss-worker.md) pg-boss worker, [`0005`](docs/adr/0005-integration-policy.md) integration policy, [`0006`](docs/adr/0006-interview-practice-boundary.md) Interview Practice boundary, [`0007`](docs/adr/0007-postgresql-row-level-security.md) deferred PostgreSQL RLS, [`0008`](docs/adr/0008-audit-hash-chain.md) deferred optional audit hash-chain.
+- **QA & final reports:** [`docs/qa/keyboard.md`](docs/qa/keyboard.md), [`docs/reports/phase-25-prompt-25.5.md`](docs/reports/phase-25-prompt-25.5.md), [`docs/reports/phase-25-final-audit.json`](docs/reports/phase-25-final-audit.json), [`docs/reports/phase-25-acceptance.json`](docs/reports/phase-25-acceptance.json), [`docs/reports/phase-25-restore-drill.json`](docs/reports/phase-25-restore-drill.json).
 
-Both audit defects were reproduced before repair and all required gates rerun. Final source/scope/whitespace/debug/secret checks pass; eight configured secret values were checked without printing them. No fabricated KPI numbers or colour-only chart information. No comparison, PDF, deferred work or unrelated changes.
+## 3. Deferred roadmap pointers (unimplemented in current build)
 
-Logs: `/tmp/p21-4-final-{db,checks,authz,e2e}.log`; focused/regression logs `/tmp/p21-4-{focused,focused-e2e,window-ui,home-red,activity-red}.log`. Screenshots: `/tmp/p21-overview-{desktop-chromium,mobile-390}.png`, `/tmp/p21-3-{followup,activity,hq-audit}-{desktop-chromium,mobile-390}.png`. Full evidence: [21.4 report](docs/reports/phase-21-prompt-21.4.md); historical [21.2](docs/reports/phase-21-prompt-21.2.md) and [21.3](docs/reports/phase-21-prompt-21.3.md) reports retain earlier failures/repairs and gates.
+- **Interview Practice (`prompts.md` §12; `plan.md` §11.14–§11.15):** Milestones **IP-1 through IP-8** (CMS/content library, topic/question bank, mock-test engine, browser IDE, practice widgets, isolated Judge0 >= 1.13.1 runner, coding judge/contests, optional readiness integration). Current build keeps only the honest public placeholder `/practice` (`apps/web/src/app/(public)/practice/page.tsx`), `RESERVED_PRACTICE_ROUTES` redirects, the `content_editor` role shell boundary, and [`ADR-0006`](docs/adr/0006-interview-practice-boundary.md).
+- **Automated Opportunity Ingestion (`prompts.md` §13; `plan.md` §11.6):** Milestones **OI-1 through OI-5** (Adzuna India API, ATS boards/RSS, deduplication/moderation queue, partner feeds). `opportunity_source` and `opportunity_candidate` tables are uncreated; manual opportunity CRUD and auto-archive are implemented and verified.
+- **Conditional Adapters (`prompts.md` §13 & §14 OQ-06):** Automated LeetCode/CodeChef adapters remain deferred behind explicit owner/legal policy approval.
+- **Retained Security/Architecture Debt:** Deferred PostgreSQL RLS ([`ADR-0007`](docs/adr/0007-postgresql-row-level-security.md)) and optional audit log hash-chain ([`ADR-0008`](docs/adr/0008-audit-hash-chain.md)).
 
-## Recovery and local verification commands
+## 4. Blocking owner inputs and launch prerequisites
 
-Retain migration 0037's additive timestamp columns and all audit/domain history on application rollback; use reviewed forward migrations for corrections. Only reset disposable local databases with the guarded script. DEMO seed needs the settings/scoring bootstrap; it creates no users.
+Phase 25 cannot be marked `PASS` until the owner provides and verifies:
+
+1. **OQ-15** — Hosting, managed PostgreSQL provider, region, budget, independent encrypted backup storage, and provider rollout adapter implementation/rehearsal (`P25-AC-2`, `P25-AC-5`, `G-16`).
+2. **OQ-22** — Production SMTP/provider credentials in secret storage, verified sender, SPF/DKIM/DMARC DNS records, and institutional delivery test.
+3. **OQ-01** — Approved production student/staff email domain allowlists and production application domain/TLS configuration.
+4. **OQ-24** — Approved privacy, terms, help/about, consent, retention, and alumni-policy copy to replace the four draft banners (`P25-AC-4`).
+5. **`SENTRY_DSN`** — Production `SENTRY_DSN` plus build-only `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` in the deployment secret store; live symbolication, uptime monitors, and alert verification (`P25-AC-1`).
+6. **OQ-14** — Named operations/on-call, backup/restore, and snapshot-schedule owners; confirmed RTO `4 h` / RPO `15 min` rehearsed at scale (`G-16`); signed desktop/390 px NVDA/VoiceOver human accessibility acceptance (`G-14`); external pen-test; and HQ/admin/student pilot UAT (`P25-AC-6`).
+7. **OQ-16, OQ-02 & OQ-03** — Legacy MongoDB disposition; approved official campus names, activation policy, academic year map, production rosters, HQ TOTP bootstrap, reviewed staff grants, and HQ approval of scoring v1 and OSS policy.
+
+## 5. Local verification commands
 
 ```sh
 docker compose up -d
-pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:dev && pnpm db:seed:prod-bootstrap
+pnpm db:reset:local && pnpm db:migrate && pnpm db:seed:prod-bootstrap && pnpm db:seed:dev
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm test:authz
 pnpm e2e
 ```
-
-**Resume point: Phase 22 Prompt 22.1 kickoff in a fresh chat. No implementation work remains in Phase 21.**

@@ -18,8 +18,20 @@ export interface ScopeValue {
 /** Branded authorization scope: only `scopeFor()` inside authz may construct one. */
 export type Scope = ScopeValue & { readonly [ScopeBrand]: "Scope" };
 
-function createScope(value: ScopeValue): Scope {
-  return Object.freeze({ ...value }) as Scope;
+interface ScopeAuditContext {
+  readonly viewer: Viewer;
+  readonly module: Module;
+}
+const auditContexts = new WeakMap<Scope, ScopeAuditContext>();
+
+export function getScopeAuditContext(scope: Scope): ScopeAuditContext | undefined {
+  return auditContexts.get(scope);
+}
+
+function createScope(value: ScopeValue, context: ScopeAuditContext): Scope {
+  const scope = Object.freeze({ ...value }) as Scope;
+  auditContexts.set(scope, context);
+  return scope;
 }
 
 export interface ScopeSettingsSnapshot {
@@ -141,11 +153,12 @@ export async function scopeFor(
   intent: ScopeIntent,
   options?: ScopeForOptions,
 ): Promise<Scope> {
+  const buildScope = (value: ScopeValue): Scope => createScope(value, { viewer, module });
   if (PUBLIC_MODULES.has(module) && intent === "read") {
     if (viewer.authenticated && hasGrant(viewer, "super_admin")) {
       requireMfaSatisfied({ twoFactorEnabled: viewer.twoFactorEnabled, isSuperAdmin: true });
     }
-    return createScope({
+    return buildScope({
       campusIds: "all",
       audience: "anonymous",
       ...(viewer.authenticated && viewer.student ? { ownStudentId: viewer.student.id } : {}),
@@ -168,10 +181,10 @@ export async function scopeFor(
   // DS-6: content_editor applies only to practice content, never student/campus tables.
   if (module === "practice" && intent === "write") {
     if (isSuperAdmin) {
-      return createScope({ campusIds: "all", audience: "super_admin" });
+      return buildScope({ campusIds: "all", audience: "super_admin" });
     }
     if (isContentEditor) {
-      return createScope({ campusIds: "all", audience: "members" });
+      return buildScope({ campusIds: "all", audience: "members" });
     }
     throw new ForbiddenError(
       "Only Super Admin or content editors may manage practice content.",
@@ -184,7 +197,7 @@ export async function scopeFor(
     if (module === "profile" && !viewer.student) {
       throw new ForbiddenError("Super Admin has no student profile record.", "no_student_record");
     }
-    return createScope({
+    return buildScope({
       campusIds: "all",
       audience: "super_admin",
       ...(viewer.student ? { ownStudentId: viewer.student.id } : {}),
@@ -213,7 +226,7 @@ export async function scopeFor(
           "no_student_record",
         );
       }
-      return createScope({
+      return buildScope({
         campusIds: [viewer.student.campusId],
         ownStudentId: viewer.student.id,
         audience: "self",
@@ -228,7 +241,7 @@ export async function scopeFor(
       );
     }
 
-    return createScope({
+    return buildScope({
       campusIds: [campusAdmin.campusId],
       audience: campusAdminAudience(campusAdmin),
       ...(viewer.student ? { ownStudentId: viewer.student.id } : {}),
@@ -277,7 +290,7 @@ export async function scopeFor(
         "campus_scope_mismatch",
       );
     }
-    return createScope({
+    return buildScope({
       campusIds: crossCampus ? "all" : [viewer.student.campusId],
       ownStudentId: viewer.student.id,
       audience: "members",
@@ -287,7 +300,7 @@ export async function scopeFor(
   if (module === "leaderboards" && intent === "read") {
     const lbScope = await readSetting("leaderboard.studentScope", options);
     if (lbScope === "all") {
-      return createScope({
+      return buildScope({
         campusIds: "all",
         ownStudentId: viewer.student.id,
         audience: "members",
@@ -300,7 +313,7 @@ export async function scopeFor(
       );
     }
     if (lbScope === "campus") {
-      return createScope({
+      return buildScope({
         campusIds: [viewer.student.campusId],
         ownStudentId: viewer.student.id,
         audience: "members",
@@ -312,7 +325,7 @@ export async function scopeFor(
         "cohort_scope_mismatch",
       );
     }
-    return createScope({
+    return buildScope({
       campusIds: [viewer.student.campusId],
       batchIds: [viewer.student.batchId],
       ownStudentId: viewer.student.id,
@@ -333,7 +346,7 @@ export async function scopeFor(
         "cohort_scope_mismatch",
       );
     }
-    return createScope({
+    return buildScope({
       campusIds: [viewer.student.campusId],
       batchIds: [viewer.student.batchId],
       ownStudentId: viewer.student.id,
@@ -357,7 +370,7 @@ export async function scopeFor(
   ]);
   const audience: Audience = intent === "write" || selfOnlyModules.has(module) ? "self" : "members";
 
-  return createScope({
+  return buildScope({
     campusIds: [viewer.student.campusId],
     ownStudentId: viewer.student.id,
     audience,

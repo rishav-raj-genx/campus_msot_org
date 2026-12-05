@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./health": "./src/health.ts",
+    "./observability": "./src/observability/server.ts",
+    "./observability/privacy": "./src/observability/privacy.ts",
     ".": "./src/index.ts",
     "./audit": "./src/audit/index.ts",
     "./auth": "./src/auth/index.ts",
@@ -11,6 +14,7 @@
     "./authz/testing": "./src/authz/testing.ts",
     "./dal": "./src/dal/index.ts",
     "./exports": "./src/exports/index.ts",
+    "./exports/worker": "./src/exports/worker.ts",
     "./imports": "./src/imports/index.ts",
     "./list": "./src/list/index.ts",
     "./log": "./src/log/index.ts",
@@ -42,7 +46,8 @@
     "./clubs": "./src/clubs/index.ts",
     "./clubs/input": "./src/clubs/input.ts",
     "./landing": "./src/landing/index.ts",
-    "./landing/input": "./src/landing/input.ts"
+    "./landing/input": "./src/landing/input.ts",
+    "./maintenance": "./src/maintenance/purge.ts"
   },
   "scripts": {
     "bootstrap:super-admin": "tsx --env-file-if-exists=../../.env scripts/bootstrap-super-admin.ts",
@@ -50,10 +55,13 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@better-auth/core": "1.7.28",
     "@campus-msot/config": "workspace:*",
     "@campus-msot/db": "workspace:*",
     "@campus-msot/integrations": "workspace:*",
     "@opentelemetry/api": "1.9.0",
+    "@react-pdf/renderer": "4.9.2",
+    "@sentry/node": "11.23.0",
     "better-auth": "1.7.28",
     "csv-parse": "^7.0.3",
     "csv-stringify": "^6.9.0",
@@ -61,10 +69,12 @@
     "nodemailer": "10.6.1",
     "pg-boss": "12.40.0",
     "pino": "^10.4.0",
+    "react": "19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
+    "@types/react": "19.3.3",
     "tsx": "^4.23.15"
   }
 }

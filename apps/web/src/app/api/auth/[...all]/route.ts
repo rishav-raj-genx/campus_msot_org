@@ -1,4 +1,4 @@
-import { getAuth } from "@campus-msot/core/auth";
+import { handleAuthRequest } from "@/lib/api-auth";
 
 /**
  * Better Auth mounted at /api/auth/* (P4-AC-1). Equivalent to better-auth's `toNextJsHandler(auth)`,
@@ -7,7 +7,7 @@ import { getAuth } from "@campus-msot/core/auth";
  * Public sign-up is disabled in the instance (`emailAndPassword.disableSignUp`).
  */
 function handler(request: Request): Promise<Response> {
-  return getAuth().handler(request);
+  return handleAuthRequest(request);
 }
 
 export { handler as DELETE, handler as GET, handler as PATCH, handler as POST, handler as PUT };

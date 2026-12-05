@@ -48,6 +48,7 @@ export function assertJobsScope(scope: Scope): void {
 export async function getJobsDashboard(
   scope: Scope,
   db: Executor = getDb(),
+  unpaginated = false,
 ): Promise<JobsDashboard> {
   assertJobsScope(scope);
   const queues = await db.execute<QueueCounts>(sql`
@@ -59,7 +60,7 @@ export async function getJobsDashboard(
       count(j.id) FILTER (WHERE j.state = 'failed')::int AS failed,
       count(j.id) FILTER (WHERE j.state = 'cancelled')::int AS cancelled
     FROM pgboss.queue q LEFT JOIN pgboss.job j ON j.name = q.name
-    GROUP BY q.name ORDER BY q.name LIMIT 100
+    GROUP BY q.name ORDER BY q.name ${unpaginated ? sql`` : sql`LIMIT 100`}
   `);
   const runs = await db.execute<JobRunView>(sql`
     SELECT id, name, state, retry_count + CASE WHEN started_on IS NULL THEN 0 ELSE 1 END AS attempts,
@@ -70,13 +71,13 @@ export async function getJobsDashboard(
           WHEN 'email_rate_limited' THEN 'Activation email rate limit reached'
           ELSE 'Job failed; see worker logs for its job ID'
         END ELSE NULL END AS reason
-    FROM pgboss.job ORDER BY created_on DESC, id DESC LIMIT 50
+    FROM pgboss.job ORDER BY created_on DESC, id DESC ${unpaginated ? sql`` : sql`LIMIT 50`}
   `);
-  const workers = await db
+  const workerQuery = db
     .select()
     .from(schema.workerHeartbeat)
-    .orderBy(sql`${schema.workerHeartbeat.lastSeenAt} DESC`)
-    .limit(20);
+    .orderBy(sql`${schema.workerHeartbeat.lastSeenAt} DESC`);
+  const workers = await (unpaginated ? workerQuery : workerQuery.limit(20));
   const failures = await db.execute<JobRunView>(sql`
     SELECT id, name, state, retry_count + CASE WHEN started_on IS NULL THEN 0 ELSE 1 END AS attempts,
       created_on AS "createdAt", completed_on AS "completedAt",
@@ -86,7 +87,7 @@ export async function getJobsDashboard(
         ELSE 'Job failed; see worker logs for its job ID'
       END AS reason
     FROM pgboss.job WHERE state = 'failed'
-    ORDER BY completed_on DESC NULLS LAST, created_on DESC LIMIT 20
+    ORDER BY completed_on DESC NULLS LAST, created_on DESC ${unpaginated ? sql`` : sql`LIMIT 20`}
   `);
   return {
     observedAt: new Date(),

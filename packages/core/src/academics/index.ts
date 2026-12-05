@@ -203,8 +203,9 @@ export const saveAcademicGridAction = action<typeof saveAcademicSchema, Scope, A
     audit: {
       action: "academic.grid.save",
       entityType: "academic_grid",
+      entityId: ({ input }) => input.context.batchId,
       campusId: ({ input }) => input.context.campusId,
-      meta: ({ result }) => ({ changedCells: result.changedCells }),
+      meta: ({ input, result }) => ({ context: input.context, changedCells: result.changedCells }),
     },
   },
   saveAcademicSchema,

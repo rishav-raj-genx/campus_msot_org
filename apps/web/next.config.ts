@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { withSentryConfig } from "@sentry/nextjs/config";
+
 import type { NextConfig } from "next";
 
 /** Nearest ancestor of the app folder that holds pnpm-workspace.yaml (the monorepo root). */
@@ -23,10 +25,13 @@ const rootEnvFile = path.join(workspaceRoot, ".env");
 if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   // Do not advertise the framework in response headers.
   poweredByHeader: false,
   logging: {
-    incomingRequests: { ignore: [/\/api\/v1\/integrations\/github\/callback/] },
+    // Request URLs and browser diagnostics can contain activation/reset tokens and profile data.
+    incomingRequests: false,
+    browserToTerminal: false,
     serverFunctions: false,
   },
   reactStrictMode: true,
@@ -34,6 +39,8 @@ const nextConfig: NextConfig = {
   turbopack: { root: workspaceRoot },
   outputFileTracingRoot: workspaceRoot,
   experimental: {
+    // E2E restarts must not reuse stale development HMR chunk versions.
+    turbopackFileSystemCacheForDev: process.env.E2E_DEV !== "true",
     // Student CSV import uploads files of up to 2 MB through a Server Action (Prompt 9.3; plan.md
     // §14.1.1). The default 1 MB limit counts the multipart overhead too, so allow 3 MB. The
     // import parser still rejects files over 2 MB.
@@ -41,4 +48,25 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default process.env.NODE_ENV === "development"
+  ? nextConfig
+  : withSentryConfig(nextConfig, {
+      telemetry: false,
+      silent: true,
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      release: { name: process.env.SENTRY_RELEASE },
+      sourcemaps: {
+        upload: Boolean(
+          process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT,
+        ),
+        delete: false,
+      },
+      buildTimeInstrumentation: false,
+      webpack: {
+        autoInstrumentServerFunctions: false,
+        autoInstrumentMiddleware: false,
+        autoInstrumentAppDirectory: false,
+      },
+    });

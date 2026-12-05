@@ -16,12 +16,12 @@ import {
 import type { Audience } from "@campus-msot/core/authz";
 import type { StudentFilterOptions, StudentListRow } from "@campus-msot/core/dal";
 
-import { Button, buttonClasses } from "@/components/ui/button";
+import { ExportMenu } from "@/components/exports/export-menu";
+import { Button } from "@/components/ui/button";
 import { DataTable, type DataTableColumn, type DataTableQuery } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/feedback";
 import { Checkbox, Input, Select } from "@/components/ui/fields";
 import { FilterBar, FilterDrawer, type AppliedFilter } from "@/components/ui/filters";
-import { DownloadIcon } from "@/components/ui/icons";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import { useUrlListQuery } from "@/lib/use-url-list-query";
 
@@ -479,12 +479,13 @@ export function StudentListView({
           );
         }}
         pageSizeOptions={STUDENT_LIST_DEFINITION.pageSizeOptions}
-        exportSlot={
-          <a href={exportHref} download className={buttonClasses("secondary", "sm")}>
-            <DownloadIcon />
-            Export CSV
-          </a>
-        }
+        exportSlot={(visibleColumns) => (
+          <ExportMenu
+            key={visibleColumns.map((column) => column.id).join(",")}
+            csvHref={exportHref}
+            defaultColumns={visibleColumns.map((column) => column.id)}
+          />
+        )}
         empty={
           <EmptyState
             title={hasFilters ? "No students match these filters" : "No active or invited students"}

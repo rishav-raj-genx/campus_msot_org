@@ -29,4 +29,7 @@ export const JOB_QUEUES = [
   "readiness.preview.all",
   "readiness.snapshot",
   "opportunity.lifecycle",
+  "export.pdf",
+  "maintenance.exports.purge",
+  "maintenance.purge",
 ] as const;

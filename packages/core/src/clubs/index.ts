@@ -12,6 +12,7 @@ import {
   type Scope,
   type Viewer,
 } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal";
 import {
   clubCreateSchema,
@@ -317,31 +318,33 @@ export async function listAdminClubs(scope: Scope, db: Executor = getDb()) {
 }
 
 export async function getAdminClub(scope: Scope, id: string, db: Executor = getDb()) {
-  const campusId = staffCampusId(scope);
-  const where = campusId
-    ? and(eq(schema.club.id, id), eq(schema.club.campusId, campusId))
-    : eq(schema.club.id, id);
-  const [row] = await db.select().from(schema.club).where(where).limit(1);
-  if (!row) {
-    throw new NotFoundError("Club not found.");
-  }
-  const [creator] = row.createdBy
-    ? await db
-        .select({ name: schema.user.name })
-        .from(schema.user)
-        .where(eq(schema.user.id, row.createdBy))
-    : [];
-  const [updater] = row.updatedBy
-    ? await db
-        .select({ name: schema.user.name })
-        .from(schema.user)
-        .where(eq(schema.user.id, row.updatedBy))
-    : [];
-  return {
-    ...row,
-    creatorName: creator?.name ?? "DEMO seed",
-    updaterName: updater?.name ?? "DEMO seed",
-  };
+  return auditedRead(scope, id, db, async () => {
+    const campusId = staffCampusId(scope);
+    const where = campusId
+      ? and(eq(schema.club.id, id), eq(schema.club.campusId, campusId))
+      : eq(schema.club.id, id);
+    const [row] = await db.select().from(schema.club).where(where).limit(1);
+    if (!row) {
+      throw new NotFoundError("Club not found.");
+    }
+    const [creator] = row.createdBy
+      ? await db
+          .select({ name: schema.user.name })
+          .from(schema.user)
+          .where(eq(schema.user.id, row.createdBy))
+      : [];
+    const [updater] = row.updatedBy
+      ? await db
+          .select({ name: schema.user.name })
+          .from(schema.user)
+          .where(eq(schema.user.id, row.updatedBy))
+      : [];
+    return {
+      ...row,
+      creatorName: creator?.name ?? "DEMO seed",
+      updaterName: updater?.name ?? "DEMO seed",
+    };
+  });
 }
 
 export async function listClubCampuses(scope: Scope, db: Executor = getDb()) {
@@ -483,67 +486,72 @@ export async function getMemberClubBySlug(
   slug: string,
   db: Executor = getDb(),
 ): Promise<MemberClubDetail | null> {
-  const ctx = requireMemberClubContext(viewer, scope);
-  const normalized = slug.trim().toLowerCase();
-  if (!normalized) return null;
+  return auditedRead(scope, slug, db, async () => {
+    const ctx = requireMemberClubContext(viewer, scope);
+    const normalized = slug.trim().toLowerCase();
+    if (!normalized) return null;
 
-  const [clubRow] = await db
-    .select()
-    .from(schema.club)
-    .where(and(eq(schema.club.campusId, ctx.campusId), eq(schema.club.slug, normalized)))
-    .limit(1);
-  if (!clubRow) return null;
+    const [clubRow] = await db
+      .select()
+      .from(schema.club)
+      .where(and(eq(schema.club.campusId, ctx.campusId), eq(schema.club.slug, normalized)))
+      .limit(1);
+    if (!clubRow) return null;
 
-  const memberRows = await db
-    .select({
-      studentId: schema.student.id,
-      fullName: schema.student.fullName,
-      role: schema.clubMembership.role,
-      joinedAt: schema.clubMembership.joinedAt,
-    })
-    .from(schema.clubMembership)
-    .innerJoin(schema.student, eq(schema.student.id, schema.clubMembership.studentId))
-    .where(
-      and(eq(schema.clubMembership.clubId, clubRow.id), eq(schema.student.campusId, ctx.campusId)),
-    )
-    .orderBy(
-      sql`CASE WHEN ${schema.clubMembership.role} = 'lead' THEN 0 ELSE 1 END ASC`,
-      asc(schema.student.fullName),
-      asc(schema.student.id),
-    );
-
-  let lead: { studentId: string; fullName: string } | null = null;
-  if (clubRow.leadStudentId) {
-    const [leadStudent] = await db
-      .select({ id: schema.student.id, fullName: schema.student.fullName })
-      .from(schema.student)
+    const memberRows = await db
+      .select({
+        studentId: schema.student.id,
+        fullName: schema.student.fullName,
+        role: schema.clubMembership.role,
+        joinedAt: schema.clubMembership.joinedAt,
+      })
+      .from(schema.clubMembership)
+      .innerJoin(schema.student, eq(schema.student.id, schema.clubMembership.studentId))
       .where(
         and(
-          eq(schema.student.id, clubRow.leadStudentId),
+          eq(schema.clubMembership.clubId, clubRow.id),
           eq(schema.student.campusId, ctx.campusId),
         ),
       )
-      .limit(1);
-    if (leadStudent) {
-      lead = { studentId: leadStudent.id, fullName: leadStudent.fullName };
+      .orderBy(
+        sql`CASE WHEN ${schema.clubMembership.role} = 'lead' THEN 0 ELSE 1 END ASC`,
+        asc(schema.student.fullName),
+        asc(schema.student.id),
+      );
+
+    let lead: { studentId: string; fullName: string } | null = null;
+    if (clubRow.leadStudentId) {
+      const [leadStudent] = await db
+        .select({ id: schema.student.id, fullName: schema.student.fullName })
+        .from(schema.student)
+        .where(
+          and(
+            eq(schema.student.id, clubRow.leadStudentId),
+            eq(schema.student.campusId, ctx.campusId),
+          ),
+        )
+        .limit(1);
+      if (leadStudent) {
+        lead = { studentId: leadStudent.id, fullName: leadStudent.fullName };
+      }
     }
-  }
 
-  const mine = memberRows.find((m) => m.studentId === ctx.studentId) ?? null;
+    const mine = memberRows.find((m) => m.studentId === ctx.studentId) ?? null;
 
-  return {
-    id: clubRow.id,
-    slug: clubRow.slug,
-    name: clubRow.name,
-    category: clubRow.category,
-    description: clubRow.description,
-    logoUrl: clubRow.logoUrl,
-    mentors: clubRow.mentors,
-    lead,
-    members: memberRows,
-    isMember: mine !== null,
-    myRole: mine ? mine.role : null,
-  };
+    return {
+      id: clubRow.id,
+      slug: clubRow.slug,
+      name: clubRow.name,
+      category: clubRow.category,
+      description: clubRow.description,
+      logoUrl: clubRow.logoUrl,
+      mentors: clubRow.mentors,
+      lead,
+      members: memberRows,
+      isMember: mine !== null,
+      myRole: mine ? mine.role : null,
+    };
+  });
 }
 
 export const joinClubAction = action<

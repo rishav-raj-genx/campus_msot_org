@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { requireFreshAuth } from "@campus-msot/core/auth";
 import {
   can,
   ForbiddenError,
@@ -25,6 +26,7 @@ interface ExportAuditRecord {
   readonly campusId: string | null;
   readonly meta: {
     readonly list_key: string;
+    readonly format: "csv";
     readonly filters: Readonly<Record<string, unknown>>;
     readonly row_count: number;
     readonly columns: readonly string[];
@@ -67,6 +69,8 @@ async function exportCsvPolicy(
     "read",
     parsed.requestedCampusId ? { requestedCampusId: parsed.requestedCampusId } : undefined,
   );
+  if (list.exportColumns(scope.audience, parsed.columns).some((column) => column.sensitive))
+    requireFreshAuth(viewer.session, 15);
 
   return { scope, list, parsed };
 }
@@ -112,6 +116,7 @@ export const handleGetExportCsv = routeHandler(
       campusId,
       meta: {
         list_key: prepared.listKey,
+        format: "csv",
         filters: prepared.filters,
         row_count: prepared.rowCount,
         columns: [...prepared.columns],

@@ -15,6 +15,7 @@ import { AssignStudentForm, InviteStaffForm, RevokeForm, TitleForm } from "./adm
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { Notice } from "@/components/ui/notice";
@@ -148,6 +149,16 @@ export default async function HqAdminsPage({
 
   return (
     <div className="flex flex-col gap-6">
+      <ExportMenu
+        csvLabel="Export active admins CSV"
+        csvHref={`/api/v1/exports/admins.csv${selected ? `?campusId=${selected.id}` : ""}`}
+      />
+      {showHistory ? (
+        <ExportMenu
+          csvLabel="Export admin history CSV"
+          csvHref={`/api/v1/exports/admins.csv?history=true${selected ? `&campusId=${selected.id}` : ""}`}
+        />
+      ) : null}
       <div>
         <p className="text-sm text-text-muted">Mirai HQ · People</p>
         <h1 className="text-2xl font-semibold">Campus admins</h1>

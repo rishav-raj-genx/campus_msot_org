@@ -1,8 +1,17 @@
 import Link from "next/link";
 
-import { listHqCampusOptions } from "@campus-msot/core/dal";
+import { ValidationError, scopeFor } from "@campus-msot/core/authz";
+import {
+  getAnalyticsOptions,
+  getHqComparison,
+  getHqSnapshotTrends,
+  listHqCampusOptions,
+} from "@campus-msot/core/dal";
+import { COMPARISON_LIST } from "@campus-msot/core/list";
 import { scoresUpdating } from "@campus-msot/core/scoring";
 
+import { AnalyticsFiltersForm, HqComparisonView } from "@/components/analytics/analytics-views";
+import { ExportMenu } from "@/components/exports/export-menu";
 import { visibleNav, HQ_NAV } from "@/components/shells/nav-config";
 import { readHqCampusFilter } from "@/lib/hq-campus-filter";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
@@ -11,13 +20,33 @@ export const metadata = {
   title: "Mirai HQ",
 };
 
-export default async function HqHomePage() {
+interface HqHomeProps {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+export default async function HqHomePage({ searchParams }: HqHomeProps) {
   const access = await checkHqZoneAccess();
   if (!access.allowed) return null;
   // Only modules that are live are listed (nav-config convention: no dead links).
   const modules = visibleNav(HQ_NAV).filter((item) => item.href !== "/hq");
   const updating = await scoresUpdating();
   const selected = await readHqCampusFilter(await listHqCampusOptions(access.data.scope));
+  const params = await searchParams;
+  const query = COMPARISON_LIST.fromSearchParams(params);
+  if (params.campusId === undefined && selected) query.filters.campusId = selected.id;
+  const scope = await scopeFor(access.data.viewer, "reports", "read");
+  const options = await getAnalyticsOptions(scope);
+  const result = await (async () => {
+    try {
+      return {
+        rows: await getHqComparison(scope, query.filters),
+        trends: await getHqSnapshotTrends(scope, query.filters),
+        error: null,
+      };
+    } catch (error: unknown) {
+      if (error instanceof ValidationError) return { rows: [], trends: [], error: error.message };
+      throw error;
+    }
+  })();
   const ist = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
@@ -26,11 +55,21 @@ export default async function HqHomePage() {
   const quarterEnd = ["31/03", "30/06", "30/09", "31/12"].includes(ist);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <div>
         <p className="text-sm text-text-muted">Mirai HQ Console</p>
         <h1 className="text-2xl font-semibold">Global Administration</h1>
       </div>
+
+      <ExportMenu
+        csvHref={`/api/v1/exports/campus.comparison.csv?${COMPARISON_LIST.toSearchParams(query)}`}
+      />
+      <AnalyticsFiltersForm action="/hq" filters={query.filters} options={options} />
+      {result.error ? (
+        <p role="alert">{result.error}</p>
+      ) : (
+        <HqComparisonView rows={result.rows} trends={result.trends} filters={query.filters} />
+      )}
 
       <section className="flex flex-col gap-3 rounded-card border border-border-subtle bg-card-bg p-5">
         {selected ? (
@@ -66,10 +105,7 @@ export default async function HqHomePage() {
             ))}
           </ul>
         ) : null}
-        <p className="text-sm text-text-muted">
-          Your Super Admin session with TOTP MFA is active. The cross-campus overview and reports
-          arrive in later phases.
-        </p>
+        <p className="text-sm text-text-muted">Your Super Admin session with TOTP MFA is active.</p>
       </section>
     </div>
   );

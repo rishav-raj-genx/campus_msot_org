@@ -6,7 +6,11 @@
     "allowJs": false,
     "incremental": true,
     "types": ["node"],
-    "plugins": [{ "name": "next" }],
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
     "paths": {
       "@/*": ["./src/*"]
     }
@@ -18,7 +22,8 @@
     "test/**/*.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "*.ts"
+    "*.ts",
+    "scripts/**/*.ts"
   ],
   "exclude": ["node_modules"]
 }

@@ -246,7 +246,9 @@ export const saveAssessmentGridAction = action(
     audit: {
       action: "assessment.grid.save",
       entityType: "assessment_grid",
+      entityId: ({ input }) => input.context.batchId,
       campusId: ({ input }) => input.context.campusId,
+      meta: ({ input }) => ({ context: input.context, submittedRows: input.rows.length }),
     },
   },
   saveAssessmentSchema,

@@ -3532,8 +3532,8 @@ Never commit secret values. Provide them in the local `.env` or the deployment s
 Every open question in plan.md §20 is listed in §14 with the phase that consumes it.
 
 Decisions made during the build:
-- **RLS** (ADR-0007, Phase 24);
-- the **audit hash chain** (Phase 24);
+- **RLS — deferred in Phase 24.3:** [ADR-0007](docs/adr/0007-postgresql-row-level-security.md). Current Scope/policy/projector and IDOR controls remain mandatory. Before adoption, bind all scoped reads/writes to transaction-local context on one pooled connection; cover indirect child tables, global/public/HQ/worker paths and context reuse after commits, rollbacks and savepoints. Revisit with Phase 25 hosting/pool selection; DAL defects remain a residual isolation risk.
+- **Audit hash chain — deferred in Phase 24.3:** [ADR-0008](docs/adr/0008-audit-hash-chain.md). Runtime append-only permissions remain tested. An independently retained anchor, operations owner, canonical serialization, late-record rules and retention/restore verification are required before claiming cryptographic tamper evidence.
 - the **password hasher** (Phase 4);
 - the **UUID v7 generator** (Phase 2).
 

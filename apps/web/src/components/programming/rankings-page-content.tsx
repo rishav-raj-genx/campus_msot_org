@@ -11,6 +11,7 @@ import { LeaderboardTable } from "./leaderboard-table";
 
 import type { RankingsPageData } from "@/lib/rankings-page";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { buttonClasses } from "@/components/ui/button";
 import { formatAbsolute, formatRelative } from "@/lib/format-time";
 
@@ -67,9 +68,7 @@ export function RankingsPageContent({ data }: { readonly data: RankingsPageData 
               {data.selectedCampusName ?? "All campuses"} · {data.scopeCount} active students
             </p>
           </div>
-          <a href={exportHref} className={buttonClasses("secondary", "sm")}>
-            Export filtered CSV
-          </a>
+          <ExportMenu csvHref={exportHref} csvLabel="Export filtered CSV" />
         </div>
         <nav aria-label="Ranking platforms" className="flex flex-wrap gap-2">
           {PROGRAMMING_PLATFORMS.map((entry) => (

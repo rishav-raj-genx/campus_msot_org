@@ -1,10 +1,33 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUDIT_LIST, FOLLOWUP_LIST } from "@campus-msot/core/list";
 
 import { expectNoSeriousAxeViolations } from "../../../test/axe";
 import { AuditView, FollowupView, TeamView } from "./operational-views";
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL): Promise<Response> => {
+      const href =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const listKey = href.match(/exports\/([^/]+)\/options/)?.[1];
+      if (!listKey) throw new Error("Unexpected export request in presentation test.");
+      return Promise.resolve(
+        Response.json({
+          listKey,
+          formats: ["csv", "pdf"],
+          columns: [{ key: "name", header: "Name", sensitive: false }],
+        }),
+      );
+    }),
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("operational views", () => {
   it("renders one student with next steps, permitted reason filters, export and paging", async () => {
@@ -44,6 +67,7 @@ describe("operational views", () => {
       "href",
       "/admin/followup?page=2",
     );
+    expect(await screen.findByRole("button", { name: /^Export PDF$/u })).toBeVisible();
     await expectNoSeriousAxeViolations(container);
   });
   it("shows title, timestamps and unknown values without grant mutation controls", async () => {
@@ -64,7 +88,8 @@ describe("operational views", () => {
     expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
     expect(table).toHaveTextContent("Campus Manager");
     expect(table).toHaveTextContent("Not recorded");
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /grant|revoke|invite/iu })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Export PDF$/u })).toBeVisible();
     await expectNoSeriousAxeViolations(container);
   });
   it("renders projected audit diffs, a redaction notice, filters and honest empty state", async () => {
@@ -100,6 +125,7 @@ describe("operational views", () => {
     );
     expect(screen.getAllByText("No visible values")).toHaveLength(2);
     expect(screen.queryByLabelText("Campus")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Export PDF$/u })).toBeVisible();
     await expectNoSeriousAxeViolations(container);
     unmount();
     render(<AuditView query={AUDIT_LIST.defaults()} data={{ total: 0, rows: [] }} hq />);

@@ -1,6 +1,8 @@
 import { getDb, withTransaction, type Executor, type Transaction } from "@campus-msot/db";
 
 import { writeAudit, type AuditRow, type WriteAuditInput } from "../audit";
+import { FreshAuthRequiredError } from "../auth/fresh-auth";
+import { requestIdFor, withLogContext } from "../log";
 import {
   auditActorFromViewer,
   handlePolicyWithDs1Audit,
@@ -84,7 +86,7 @@ function parseOriginHeader(raw: string | null): string | null {
  * Enforce same-origin `Origin` or `Referer` for state-changing HTTP methods (plan.md §10.5 CSRF).
  */
 export function verifySameOriginRequest(request: Request, expectedOrigin?: string): void {
-  const expected = expectedOrigin ?? new URL(request.url).origin;
+  const expected = new URL(expectedOrigin ?? request.url).origin;
   const originHeader = request.headers.get("origin");
   if (originHeader !== null) {
     const parsed = parseOriginHeader(originHeader);
@@ -132,6 +134,20 @@ function withPrivateHeaders(response: Response, privateHeaders: boolean): Respon
 }
 
 function errorJsonResponse(error: unknown, privateHeaders: boolean): Response {
+  if (error instanceof FreshAuthRequiredError)
+    return withPrivateHeaders(
+      Response.json(
+        {
+          error: {
+            code: "FRESH_AUTH_REQUIRED",
+            message: error.message,
+            maxAgeMin: error.maxAgeMin,
+          },
+        },
+        { status: 403 },
+      ),
+      privateHeaders,
+    );
   if (error instanceof UnsupportedMediaTypeError) {
     return withPrivateHeaders(
       Response.json(
@@ -201,7 +217,11 @@ export function routeHandler<TSchema extends z.ZodType, TPolicyContext, TResult 
 
   const privateHeaders = config.privateCacheHeaders ?? !config.allowAnonymous;
 
-  return async (request: Request, overrideDeps: RouteHandlerDeps = {}): Promise<Response> => {
+  const handle = async (
+    request: Request,
+    overrideDeps: RouteHandlerDeps = {},
+    requestId = requestIdFor(request.headers.get("x-request-id")),
+  ): Promise<Response> => {
     const deps = { ...defaultDeps, ...overrideDeps };
     const db = deps.db ?? getDb();
     const resolveViewer =
@@ -210,13 +230,16 @@ export function routeHandler<TSchema extends z.ZodType, TPolicyContext, TResult 
       deps.withTransaction ?? (<T>(fn: (tx: Transaction) => Promise<T>) => withTransaction(db, fn));
     const auditWriter = deps.writeAudit ?? writeAudit;
     const deniedRecorder = deps.recordAuthzDenied ?? recordAuthzDenied;
-    const requestId = request.headers.get("x-request-id");
 
     try {
       const method = request.method.toUpperCase();
       const isStateChanging = STATE_CHANGING_METHODS.has(method);
       if (isStateChanging) {
-        verifySameOriginRequest(request, deps.expectedOrigin);
+        verifySameOriginRequest(
+          request,
+          deps.expectedOrigin ??
+            (process.env.NODE_ENV === "production" ? process.env.APP_BASE_URL : undefined),
+        );
         verifyJsonContentType(request);
       }
 
@@ -257,39 +280,60 @@ export function routeHandler<TSchema extends z.ZodType, TPolicyContext, TResult 
           }),
       );
 
-      const response = await runTx(async (tx) => {
-        const outcome = await handler({
-          request,
-          viewer,
-          input: parsedInput,
-          policy: policyContext,
-          tx,
-        });
+      const response = await handlePolicyWithDs1Audit(
+        viewer,
+        parsedInput,
+        {
+          key: config.key,
+          module: config.module,
+          db,
+          requestId,
+          recordDenied: deniedRecorder,
+        },
+        () =>
+          runTx(async (tx) => {
+            const outcome = await handler({
+              request,
+              viewer,
+              input: parsedInput,
+              policy: policyContext,
+              tx,
+            });
 
-        if (config.audit) {
-          const auditCtx = { viewer, input: parsedInput, policy: policyContext, result: outcome };
-          await auditWriter(
-            {
-              actor: auditActorFromViewer(viewer),
-              action: config.audit.action,
-              entityType: config.audit.entityType,
-              entityId: config.audit.entityId?.(auditCtx) ?? null,
-              campusId: config.audit.campusId?.(auditCtx) ?? null,
-              before: config.audit.before?.(auditCtx),
-              after: config.audit.after?.(auditCtx),
-              meta: config.audit.meta?.(auditCtx),
-              requestId,
-            },
-            tx,
-          );
-        }
+            if (config.audit) {
+              const auditCtx = {
+                viewer,
+                input: parsedInput,
+                policy: policyContext,
+                result: outcome,
+              };
+              await auditWriter(
+                {
+                  actor: auditActorFromViewer(viewer),
+                  action: config.audit.action,
+                  entityType: config.audit.entityType,
+                  entityId: config.audit.entityId?.(auditCtx) ?? null,
+                  campusId: config.audit.campusId?.(auditCtx) ?? null,
+                  before: config.audit.before?.(auditCtx),
+                  after: config.audit.after?.(auditCtx),
+                  meta: config.audit.meta?.(auditCtx),
+                  requestId,
+                },
+                tx,
+              );
+            }
 
-        return outcome;
-      });
+            return outcome;
+          }),
+      );
 
       return withPrivateHeaders(response, privateHeaders);
     } catch (error) {
       return errorJsonResponse(error, privateHeaders);
     }
+  };
+  return (request, deps) => {
+    const requestId = requestIdFor(request.headers.get("x-request-id"));
+    return withLogContext(requestId, () => handle(request, deps, requestId));
   };
 }

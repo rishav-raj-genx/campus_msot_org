@@ -29,6 +29,7 @@ import { CampusTabs, type CampusTab } from "../campus-tabs";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
 import { Notice } from "@/components/ui/notice";
@@ -330,6 +331,16 @@ export default async function HqCampusPage({
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap gap-3">
+        {["sessions", "programs", "batches", "sections", "year-map"].map((key) => (
+          <ExportMenu
+            key={key}
+            csvLabel={`Export ${key} CSV`}
+            csvHref={`/api/v1/exports/${key}.csv${["batches", "sections", "year-map"].includes(key) ? `?campusId=${campus.id}` : ""}`}
+          />
+        ))}
+      </div>
+
       <div className="flex flex-col gap-1">
         <Link href="/hq/campuses" className="text-sm text-accent-text underline">
           ← All campuses

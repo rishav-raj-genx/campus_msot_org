@@ -81,7 +81,7 @@ test("assessment grid, preserved maxima, date history, import and campus-admin s
     const score = page.getByRole("spinbutton", { name: `Score ${student.rollNo}`, exact: true });
     await score.fill("25");
     await page.getByRole("button", { name: "Save scores", exact: true }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toHaveText("Saved.");
     expect(await records()).toHaveLength(1);
     await score.fill("30");
     await page.getByRole("button", { name: "Save scores", exact: true }).click();

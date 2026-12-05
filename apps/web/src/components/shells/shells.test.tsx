@@ -1,8 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { expectNoSeriousAxeViolations } from "../../../test/axe";
+import { HqCampusSelector } from "./hq-campus-selector";
 import {
   ADMIN_NAV,
   HQ_NAV,
@@ -23,6 +25,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const live = (id: string, href: string): NavItem => ({
   id,
@@ -33,6 +36,13 @@ const live = (id: string, href: string): NavItem => ({
 });
 
 describe("nav config", () => {
+  it("keeps the HQ campus selector disabled in server HTML until its client handler is ready", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(<HqCampusSelector options={[]} selectedId={null} />);
+    expect(container.querySelector("select")).toBeDisabled();
+    render(<HqCampusSelector options={[]} selectedId={null} />);
+    expect(screen.getByRole("combobox", { name: "Campus filter" })).toBeEnabled();
+  });
   const all = [
     ...PUBLIC_NAV,
     PUBLIC_SIGN_IN,
@@ -46,6 +56,9 @@ describe("nav config", () => {
     const liveIds = new Set(["sign-in", "practice", "events", "about", "help", "privacy", "terms"]);
     // Phase 6 ships /app; Phase 7 ships HQ structure/admins/settings; Phase 8 ships student lists.
     const liveHrefs = new Set([
+      "/admin/reports",
+      "/hq/reports",
+      "/hq",
       "/admin",
       "/admin/followup",
       "/admin/team",
@@ -124,6 +137,7 @@ describe("nav config", () => {
     const items = [live("a", "/admin/students"), ...ADMIN_NAV, planned];
     expect(visibleNav(items).map((i) => i.id)).toEqual([
       "a",
+      "reports",
       "readiness-config",
       "assessments",
       "rankings",

@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { scopeFor } from "@campus-msot/core/authz";
 import {
   compareSnapshots,
@@ -9,6 +7,7 @@ import {
   type SnapshotMovement,
 } from "@campus-msot/core/scoring";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { SnapshotControls } from "@/components/readiness/snapshot-controls";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { checkHqZoneAccess } from "@/lib/zone-guards";
@@ -100,6 +99,10 @@ export default async function SnapshotsPage({ searchParams }: PageProps) {
       <header>
         <p className="text-sm text-text-muted">Mirai HQ · Readiness</p>
         <h1 className="text-2xl font-semibold">Quarterly snapshots</h1>
+        <ExportMenu
+          csvLabel="Export snapshot catalog CSV"
+          csvHref="/api/v1/exports/snapshots.csv"
+        />
         <p className="text-sm text-text-muted">
           Completed snapshots keep their original scoring rules and cohort membership.
         </p>
@@ -172,9 +175,7 @@ export default async function SnapshotsPage({ searchParams }: PageProps) {
               <button className="rounded bg-primary-solid px-4 py-2 text-on-primary">Apply</button>
             </form>
             <p>{rows.length} students</p>
-            <Link href={exportUrl} className="text-accent-text underline">
-              Export filtered CSV
-            </Link>
+            <ExportMenu csvHref={exportUrl} csvLabel="Export filtered CSV" />
             <div className="overflow-x-auto" role="region" aria-label="Snapshot rows" tabIndex={0}>
               <table className="w-full min-w-[45rem] text-left text-sm">
                 <thead>

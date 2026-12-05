@@ -70,7 +70,7 @@ describe("createLogger", () => {
       name: "test",
       msg: "login attempt",
       route: "/login",
-      body: { email: "a@b.test", password: REDACTED },
+      body: { email: REDACTED, password: REDACTED },
       apiToken: REDACTED,
     });
     expect(typeof line?.time).toBe("string");
@@ -97,5 +97,48 @@ describe("createLogger", () => {
     logger.debug("hidden");
     logger.warn("shown");
     expect(lines.map((l) => l.msg)).toEqual(["shown"]);
+  });
+});
+
+describe("privacy log capture", () => {
+  it("scrubs personal fields, messages, error stacks and child bindings while audit redaction preserves field diffs", () => {
+    const { logger, lines } = captureLogger();
+    const email = "demoprivate@students.mirai.test";
+    const password = "DEMO-PRIVATE-PASSWORD";
+    logger.child({ fullName: "DEMO PRIVATE NAME", officialEmail: email }).error(
+      {
+        err: new Error(`Failed for ${email} at 203.0.113.9 and 2001:db8::42`),
+        phone: "9999999999",
+        privateNote: "DEMO PRIVATE XSS NOTE",
+        contact: "DEMO PRIVATE CONTACT",
+        password,
+      },
+      `Request ${email} token=DEMO-PRIVATE-TOKEN Bearer DEMO-PRIVATE-BEARER`,
+    );
+    logger.info("Account %s", email);
+    logger.error(
+      new Error("Failed query: insert into student values (...)\nparams: DEMO PRIVATE SQL NAME"),
+      "database error",
+    );
+    const captured = JSON.stringify(lines);
+    for (const marker of [
+      email,
+      password,
+      "DEMO PRIVATE NAME",
+      "DEMO PRIVATE XSS NOTE",
+      "DEMO PRIVATE CONTACT",
+      "DEMO PRIVATE SQL NAME",
+      "9999999999",
+      "203.0.113.9",
+      "2001:db8::42",
+      "DEMO-PRIVATE-TOKEN",
+      "DEMO-PRIVATE-BEARER",
+    ])
+      expect(captured).not.toContain(marker);
+    expect(redact({ fullName: "DEMO retained audit diff", email, password })).toEqual({
+      fullName: "DEMO retained audit diff",
+      email,
+      password: REDACTED,
+    });
   });
 });

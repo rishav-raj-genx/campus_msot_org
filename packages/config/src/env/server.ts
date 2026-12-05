@@ -41,9 +41,35 @@ export const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "
 export const REQUIRED_IN_PRODUCTION = [
   "APP_BASE_URL",
   "DATABASE_URL",
-  "DATABASE_URL_MIGRATOR",
   "BETTER_AUTH_SECRET",
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_USER",
+  "SMTP_PASSWORD",
+  "MAIL_FROM",
+  "GITHUB_OAUTH_CLIENT_ID",
+  "GITHUB_OAUTH_CLIENT_SECRET",
+  "SENTRY_DSN",
+  "SENTRY_RELEASE",
 ] as const;
+
+const nonempty = z.string().trim().min(1);
+const localHosts = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
+const sentryDsn = z.string().refine((value) => {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "https:" || (url.protocol === "http:" && localHosts.has(url.hostname))) &&
+      Boolean(url.username) &&
+      !url.password &&
+      /^\/\d+$/.test(url.pathname) &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}, "must be a Sentry DSN using HTTPS (HTTP is local-only)");
 
 /** Minimum length of BETTER_AUTH_SECRET (e.g. `openssl rand -base64 32` gives 44 characters). */
 export const AUTH_SECRET_MIN_LENGTH = 32;
@@ -69,6 +95,8 @@ export const serverEnvSchema = z
     LOG_LEVEL: optionalString(z.enum(LOG_LEVELS)).default("info"),
     /** Enables development-only routes such as the component gallery. Refused in production. */
     ENABLE_DEV_ROUTES: optionalString(booleanFlag).default(false),
+    /** Enable only behind an ingress that strips client-supplied forwarding headers. */
+    AUTH_TRUST_PROXY_HEADERS: optionalString(booleanFlag),
     /** Time zone for scheduled jobs. */
     CRON_TIMEZONE: optionalString(ianaTimeZone).default("Asia/Kolkata"),
     /**
@@ -97,12 +125,53 @@ export const serverEnvSchema = z
     SMTP_USER: optionalString(z.string().min(1)),
     SMTP_PASSWORD: optionalString(z.string().min(1)),
     MAIL_FROM: optionalString(z.string().trim().min(1)),
+    GITHUB_OAUTH_CLIENT_ID: optionalString(nonempty),
+    GITHUB_OAUTH_CLIENT_SECRET: optionalString(nonempty),
+    GITHUB_SYNC_TOKEN: optionalString(nonempty),
+    GITHUB_APP_ID: optionalString(z.string().regex(/^[1-9]\d*$/)),
+    GITHUB_APP_PRIVATE_KEY: optionalString(nonempty),
+    GITHUB_APP_INSTALLATION_ID: optionalString(z.string().regex(/^[1-9]\d*$/)),
+    SENTRY_DSN: optionalString(sentryDsn),
+    SENTRY_RELEASE: optionalString(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._@+-]{0,199}$/)),
+    SENTRY_ENVIRONMENT: optionalString(z.enum(["development", "test", "staging", "production"])),
+    WORKER_HEALTH_PORT: optionalString(portNumber).default(3001),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== "production") return;
     for (const name of REQUIRED_IN_PRODUCTION) {
       if (env[name] === undefined) {
         ctx.addIssue({ code: "custom", path: [name], message: "required in production" });
+      }
+    }
+    if (!env.GITHUB_SYNC_TOKEN) {
+      for (const name of [
+        "GITHUB_APP_ID",
+        "GITHUB_APP_PRIVATE_KEY",
+        "GITHUB_APP_INSTALLATION_ID",
+      ] as const) {
+        if (!env[name])
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: "required without GITHUB_SYNC_TOKEN",
+          });
+      }
+    }
+    if (env.APP_BASE_URL && URL.canParse(env.APP_BASE_URL)) {
+      const url = new URL(env.APP_BASE_URL);
+      if (
+        (url.protocol !== "https:" && !localHosts.has(url.hostname)) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        url.pathname !== "/"
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["APP_BASE_URL"],
+          message: "must be an HTTPS origin (HTTP is local-only)",
+        });
       }
     }
     if (env.ENABLE_DEV_ROUTES) {

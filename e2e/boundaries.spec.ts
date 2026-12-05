@@ -251,11 +251,17 @@ test.describe("Phase 5 route boundaries, public pages, headers, and zone guards"
         page.getByRole("heading", { level: 1, name: "Complete your profile" }),
       ).toBeVisible();
 
-      for (const forbiddenZone of ["/admin", "/hq"]) {
+      for (const forbiddenZone of [
+        "/admin",
+        "/hq",
+        "/admin/reports/readiness",
+        "/hq/reports/action-required",
+      ]) {
         await page.goto(forbiddenZone);
         await expect(
           page.getByRole("heading", { level: 2, name: "You don't have access to this" }),
         ).toBeVisible();
+        await expect(page.locator("[data-report]")).toHaveCount(0);
       }
     } finally {
       await fixture.cleanup();

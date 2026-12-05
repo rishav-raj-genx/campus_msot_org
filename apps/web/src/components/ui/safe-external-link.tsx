@@ -46,7 +46,7 @@ export function SafeExternalLink({
       <span className="truncate">
         {children ? (
           <>
-            {children} <span className="text-text-muted">({parsed.hostname})</span>
+            {children} <span className="text-inherit">({parsed.hostname})</span>
           </>
         ) : (
           parsed.hostname

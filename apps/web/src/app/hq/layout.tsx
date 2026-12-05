@@ -4,6 +4,7 @@ import { listHqCampusOptions } from "@campus-msot/core/dal";
 
 import type { ReactNode } from "react";
 
+import { ExportNotifications } from "@/components/exports/pdf-export";
 import { PublicShellLayout } from "@/components/shells/public-shell-layout";
 import { HqShellLayout } from "@/components/shells/zone-shell-layouts";
 import { buttonClasses } from "@/components/ui/button";
@@ -41,6 +42,7 @@ export default async function HqZoneLayout({ children }: Readonly<{ children: Re
       campusOptions={options.map((o) => ({ id: o.id, label: o.label }))}
       selectedCampusId={selected?.id ?? null}
     >
+      <ExportNotifications />
       {children}
     </HqShellLayout>
   );

@@ -50,6 +50,27 @@ async function campusIdsBySlug(db: Executor) {
 }
 
 describe("seed:dev", () => {
+  it("supports the 10000-student performance dataset without oversized parameter batches", () =>
+    withRollback(async (db) => {
+      const first = await seedDev(db, { studentCount: 10000 });
+      expect(first.student).toBe(10000);
+      expect(first.student_profile).toBe(10000);
+      expect(first.enrolment).toBe(10000);
+      expect(first.external_account).toBe(2333);
+      expect(await seedDev(db, { studentCount: 10000 })).toEqual(first);
+      const perBatch = await db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM enrolment e JOIN student s ON s.id = e.student_id
+         WHERE e.is_active AND s.official_email::text LIKE 'demo.student%@students.mirai.test'
+         GROUP BY e.batch_id`);
+      expect(perBatch.rows.map((row) => row.n)).toEqual([2000, 2000, 2000, 2000, 2000]);
+    }));
+
+  it("rejects invalid performance dataset sizes before writing", () =>
+    withRollback(async (db) => {
+      for (const studentCount of [0, 9, 50005, Number.NaN])
+        await expect(seedDev(db, { studentCount })).rejects.toThrow(RangeError);
+    }));
+
   it("is idempotent: a second run gives identical counts (and the expected totals)", () =>
     withRollback(async (db) => {
       const first = await seedDev(db);

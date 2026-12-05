@@ -1,5 +1,8 @@
 "use client";
 
+import { captureException } from "@sentry/browser";
+import { useEffect } from "react";
+
 import "./globals.css";
 
 /**
@@ -7,6 +10,9 @@ import "./globals.css";
  * root layout, so it renders its own <html> and <body> and depends on nothing but plain markup.
  */
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
+  useEffect(() => {
+    captureException(error);
+  }, [error]);
   const digest =
     error instanceof Error && "digest" in error && typeof error.digest === "string"
       ? error.digest

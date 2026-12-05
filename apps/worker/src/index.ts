@@ -1,5 +1,9 @@
-import { loadServerEnv } from "@campus-msot/config/env";
+import { createServer, type Server } from "node:http";
+
+import { EnvValidationError, loadServerEnv } from "@campus-msot/config/env";
 import { codingMetricsWeeklyJob } from "@campus-msot/core/coding-metrics";
+import { exportPdfJob, purgeExportsJob } from "@campus-msot/core/exports/worker";
+import { databaseReady } from "@campus-msot/core/health";
 import {
   importActivationJob,
   notificationEmailJob,
@@ -8,7 +12,9 @@ import {
   type WorkerRuntime,
 } from "@campus-msot/core/jobs";
 import { createLogger } from "@campus-msot/core/log";
+import { maintenancePurgeJob } from "@campus-msot/core/maintenance";
 import { manualStatsMaintenanceJob } from "@campus-msot/core/manual-stats";
+import { initializeTelemetry, reportError, flushTelemetry } from "@campus-msot/core/observability";
 import { opportunityLifecycleJob } from "@campus-msot/core/opportunities";
 import {
   fullPreviewJob,
@@ -30,6 +36,7 @@ import { closeDb, getDb, schema } from "@campus-msot/db";
 const log = createLogger({ name: "worker" });
 let runtime: WorkerRuntime | undefined;
 let stopping = false;
+let healthServer: Server | undefined;
 
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
   if (stopping) return;
@@ -38,8 +45,13 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   const guard = setTimeout(() => process.exit(1), 10_000);
   guard.unref();
   try {
+    if (healthServer)
+      await new Promise<void>((resolve, reject) =>
+        healthServer!.close((error) => (error ? reject(error) : resolve())),
+      );
     await runtime?.stop();
     await closeDb();
+    await flushTelemetry();
   } catch {
     log.error({ event: "worker.shutdown_failed" }, "worker shutdown failed");
     process.exitCode = 1;
@@ -50,6 +62,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
 async function main(): Promise<void> {
   const env = loadServerEnv();
+  initializeTelemetry(env, "worker");
   if (!env.DATABASE_URL) throw new Error("DATABASE_URL is required for the worker.");
   const db = getDb();
   const codeforces = codeforcesJobs(runtimeCodeforcesAdapter(db));
@@ -80,7 +93,32 @@ async function main(): Promise<void> {
       await registerJob(boss, ranksJob, { db, logger: log });
       await registerJob(boss, snapshotJob, { db, logger: log });
       await registerJob(boss, opportunityLifecycleJob, { db, logger: log });
+      await registerJob(boss, exportPdfJob, { db, logger: log });
+      await registerJob(boss, purgeExportsJob, { db, logger: log });
+      await registerJob(boss, maintenancePurgeJob, { db, logger: log });
     },
+  });
+  healthServer = createServer((request, response) => {
+    if (request.url !== "/ready") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    void (async () => {
+      const ready = !stopping && Boolean(runtime?.healthy()) && (await databaseReady());
+      response.writeHead(ready ? 200 : 503, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      response.end(JSON.stringify({ status: ready ? "ready" : "unavailable" }));
+    })().catch(() => {
+      response.writeHead(503);
+      response.end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    healthServer!.once("error", reject);
+    healthServer!.listen(env.WORKER_HEALTH_PORT, "0.0.0.0", resolve);
   });
   log.info(
     {
@@ -104,6 +142,9 @@ async function main(): Promise<void> {
         "readiness.ranks",
         "readiness.snapshot",
         "opportunity.lifecycle",
+        "export.pdf",
+        "maintenance.exports.purge",
+        "maintenance.purge",
       ],
     },
     "worker started",
@@ -116,11 +157,22 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch(async () => {
+main().catch(async (error: unknown) => {
+  if (error instanceof EnvValidationError) {
+    log.error(
+      {
+        event: "worker.invalid_env",
+        variables: [...error.missing, ...error.invalid.map((entry) => entry.name)],
+      },
+      "invalid environment",
+    );
+  } else reportError(error);
   log.error(
     { event: "worker.start_failed" },
     "worker could not start; check environment and database migrations",
   );
+  await runtime?.stop();
   await closeDb();
+  await flushTelemetry();
   process.exitCode = 1;
 });

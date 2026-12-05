@@ -7,6 +7,7 @@ import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm
 import { getDb, schema, type Executor } from "@campus-msot/db";
 
 import { ForbiddenError, NotFoundError, type Scope } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { mapConstraintErrors, RuleViolationError } from "./rules";
 
 const { academicSession, batch, batchSessionYear, campus, enrolment, program, roleAssignment } =
@@ -96,15 +97,17 @@ export async function getHqCampusBySlug(
   slug: string,
   db: Executor = getDb(),
 ): Promise<HqCampusRow | null> {
-  assertHqScope(scope);
-  const normalized = slug.trim().toLowerCase();
-  if (!normalized) return null;
-  const [row] = await db
-    .select({ ...campusColumns, ...campusCountsSelection() })
-    .from(campus)
-    .where(eq(campus.slug, normalized))
-    .limit(1);
-  return row ?? null;
+  return auditedRead(scope, slug, db, async () => {
+    assertHqScope(scope);
+    const normalized = slug.trim().toLowerCase();
+    if (!normalized) return null;
+    const [row] = await db
+      .select({ ...campusColumns, ...campusCountsSelection() })
+      .from(campus)
+      .where(eq(campus.slug, normalized))
+      .limit(1);
+    return row ?? null;
+  });
 }
 
 export interface HqCampusOption {

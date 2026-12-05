@@ -1,13 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { SESSION_COOKIE_NAMES } from "@campus-msot/core/auth";
+import { createLogger } from "@campus-msot/core/log";
 
+import { legacyDestination } from "@/lib/legacy-routes";
 import {
   buildLoginRedirectPath,
   isNoIndexPath,
   isPrivateZonePath,
   isReservedPracticePath,
 } from "@/lib/routes";
+
+const log = createLogger({ name: "web" });
 
 function buildCspHeader(nonce: string, isDev: boolean, isHttps: boolean): string {
   // Scripts NEVER allow 'unsafe-inline'. Production relies strictly on per-request nonces +
@@ -20,7 +24,7 @@ function buildCspHeader(nonce: string, isDev: boolean, isHttps: boolean): string
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' blob: data:",
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self'${sentryOrigin()}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -28,6 +32,15 @@ function buildCspHeader(nonce: string, isDev: boolean, isHttps: boolean): string
     ...(isHttps ? ["upgrade-insecure-requests"] : []),
   ];
   return directives.join("; ");
+}
+
+function sentryOrigin(): string {
+  if (!process.env.SENTRY_DSN) return "";
+  try {
+    return ` ${new URL(process.env.SENTRY_DSN).origin}`;
+  } catch {
+    return "";
+  }
 }
 
 function applySecurityHeaders(
@@ -67,14 +80,30 @@ export function proxy(request: NextRequest) {
     isProd &&
     (request.nextUrl.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https");
 
-  const incomingRequestId = request.headers.get("x-request-id")?.trim();
-  const requestId =
-    incomingRequestId && /^[A-Za-z0-9._-]{1,128}$/.test(incomingRequestId)
-      ? incomingRequestId
-      : crypto.randomUUID();
+  const requestId = crypto.randomUUID();
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const csp = buildCspHeader(nonce, isDev, isHttps);
   const noIndex = isNoIndexPath(pathname);
+
+  log.info({ event: "http.request", requestId, method: request.method }, "request received");
+  if (pathname.startsWith("/blogs")) {
+    const response = new NextResponse("This page is no longer available.", { status: 410 });
+    applySecurityHeaders(response.headers, { requestId, csp, isProd, noIndex: true });
+    return response;
+  }
+  const legacy = legacyDestination(pathname);
+  if (legacy) {
+    const target = new URL(legacy, request.url);
+    target.search = search;
+    const response = NextResponse.redirect(target, { status: 308 });
+    applySecurityHeaders(response.headers, {
+      requestId,
+      csp,
+      isProd,
+      noIndex: isPrivateZonePath(legacy),
+    });
+    return response;
+  }
 
   // Reserved Interview Practice paths always redirect (307) publicly to /practice.
   if (isReservedPracticePath(pathname)) {

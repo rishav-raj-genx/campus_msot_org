@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { recomputeRanks, recomputeStudent } from "@campus-msot/core/scoring";
 import { schema } from "@campus-msot/db";
@@ -278,7 +278,23 @@ test("HQ freezes and compares quarters; student sees own cohort timeline", async
     }
     await db.delete(schema.academicProfile).where(eq(schema.academicProfile.studentId, student.id));
     await db.delete(schema.enrolment).where(eq(schema.enrolment.studentId, student.id));
-    await db.delete(schema.externalAccount).where(eq(schema.externalAccount.studentId, student.id));
+    await db.transaction(async (tx) => {
+      const accounts = await tx
+        .select({ id: schema.externalAccount.id })
+        .from(schema.externalAccount)
+        .where(eq(schema.externalAccount.studentId, student.id))
+        .for("update");
+      if (accounts.length) {
+        const ids = accounts.map((account) => account.id);
+        await tx
+          .delete(schema.platformSyncState)
+          .where(inArray(schema.platformSyncState.externalAccountId, ids));
+        await tx
+          .delete(schema.codeforcesCursor)
+          .where(inArray(schema.codeforcesCursor.externalAccountId, ids));
+        await tx.delete(schema.externalAccount).where(inArray(schema.externalAccount.id, ids));
+      }
+    });
     await db.delete(schema.studentProfile).where(eq(schema.studentProfile.studentId, student.id));
     await db.delete(schema.student).where(eq(schema.student.id, student.id));
     await removeUser(db, member.userId);

@@ -14,6 +14,7 @@ import {
 import { EventEditor, type EventEditorInitial } from "./event-editor";
 import { EventTimeRange } from "./event-time";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { StatusChip } from "@/components/ui/status-chip";
 import { readHqCampusFilter } from "@/lib/hq-campus-filter";
@@ -52,12 +53,10 @@ export async function EventAdminPage({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">Events</h1>
           <div className="flex flex-wrap gap-2">
-            <a
-              className="rounded-md border border-border-subtle px-4 py-2 text-sm font-medium hover:bg-surface-sunken"
-              href={`/api/v1/exports/events.csv?${EVENT_LIST.toSearchParams(query)}`}
-            >
-              Export CSV
-            </a>
+            <ExportMenu
+              csvHref={`/api/v1/exports/events.csv?${EVENT_LIST.toSearchParams(query)}`}
+              csvLabel="Export CSV"
+            />
             <Link
               className="rounded-md bg-primary-solid px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-solid-hover"
               href={`${base}/new`}

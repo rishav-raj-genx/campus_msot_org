@@ -32,7 +32,10 @@ export function createPool(connectionString: string, options: PoolOptions = {}):
     connectionTimeoutMillis: 10_000,
   });
   pool.on("error", (error) => {
-    console.error(`[db] idle client error: ${error.message}`);
+    const code: unknown = "code" in error ? error.code : undefined;
+    console.error("[db] idle client error", {
+      code: typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? code : "UNCLASSIFIED",
+    });
   });
   return pool;
 }

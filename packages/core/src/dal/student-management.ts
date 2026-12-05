@@ -24,6 +24,7 @@ import {
   type AdminTitle,
   type Scope,
 } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { MailDeliveryError, type Mailer } from "../mail";
 import { revokeAdminGrant, type RevokeResult } from "./hq-admins";
 import { assertHqScope } from "./hq-structure";
@@ -883,141 +884,151 @@ export async function getStudentDetail(
   studentId: string,
   db: Executor = getDb(),
 ): Promise<StudentDetailView> {
-  assertAdminOrHqStudentScope(scope);
-  if (!UUID_RE.test(studentId)) {
-    throw new NotFoundError("Student not found.");
-  }
+  return auditedRead(scope, studentId, db, async () => {
+    assertAdminOrHqStudentScope(scope);
+    if (!UUID_RE.test(studentId)) {
+      throw new NotFoundError("Student not found.");
+    }
 
-  const [row] = await db
-    .select({
-      student,
-      campusName: campus.name,
-      campusDisplayLabel: campus.displayLabel,
-      campusSlug: campus.slug,
-    })
-    .from(student)
-    .innerJoin(campus, eq(campus.id, student.campusId))
-    .where(and(eq(student.id, studentId), campusCondition(student.campusId, scope.campusIds)))
-    .limit(1);
+    const [row] = await db
+      .select({
+        student,
+        campusName: campus.name,
+        campusDisplayLabel: campus.displayLabel,
+        campusSlug: campus.slug,
+      })
+      .from(student)
+      .innerJoin(campus, eq(campus.id, student.campusId))
+      .where(and(eq(student.id, studentId), campusCondition(student.campusId, scope.campusIds)))
+      .limit(1);
 
-  if (!row) {
-    throw new NotFoundError("Student not found.");
-  }
+    if (!row) {
+      throw new NotFoundError("Student not found.");
+    }
 
-  const [profileRow] = await db
-    .select()
-    .from(studentProfile)
-    .where(eq(studentProfile.studentId, studentId))
-    .limit(1);
+    const [profileRow] = await db
+      .select()
+      .from(studentProfile)
+      .where(eq(studentProfile.studentId, studentId))
+      .limit(1);
 
-  const [leetcodeRow] = await db
-    .select({ handle: externalAccount.handle, handleNormalized: externalAccount.handleNormalized })
-    .from(externalAccount)
-    .where(
-      and(
-        eq(externalAccount.studentId, studentId),
-        eq(externalAccount.platform, "leetcode"),
-        eq(externalAccount.active, true),
-      ),
-    )
-    .limit(1);
-
-  const enrolmentRows = await db
-    .select({
-      id: enrolment.id,
-      campusId: batch.campusId,
-      campusName: campus.name,
-      campusDisplayLabel: campus.displayLabel,
-      batchId: enrolment.batchId,
-      batchLabel: batch.label,
-      sectionId: enrolment.sectionId,
-      sectionCode: section.code,
-      startsOn: enrolment.startsOn,
-      endsOn: enrolment.endsOn,
-      isActive: enrolment.isActive,
-      reason: enrolment.reason,
-    })
-    .from(enrolment)
-    .innerJoin(batch, eq(batch.id, enrolment.batchId))
-    .innerJoin(campus, eq(campus.id, batch.campusId))
-    .leftJoin(section, eq(section.id, enrolment.sectionId))
-    .where(eq(enrolment.studentId, studentId))
-    .orderBy(desc(enrolment.isActive), desc(enrolment.startsOn), desc(enrolment.createdAt));
-
-  const activeEnrolment = enrolmentRows.find((e) => e.isActive) ?? null;
-  let yearOfStudy: number | null = null;
-  if (activeEnrolment) {
-    const [yearRow] = await db
-      .select({ yearOfStudy: batchSessionYear.yearOfStudy })
-      .from(batchSessionYear)
-      .innerJoin(academicSession, eq(academicSession.id, batchSessionYear.sessionId))
+    const [leetcodeRow] = await db
+      .select({
+        handle: externalAccount.handle,
+        handleNormalized: externalAccount.handleNormalized,
+      })
+      .from(externalAccount)
       .where(
         and(
-          eq(batchSessionYear.batchId, activeEnrolment.batchId),
-          eq(academicSession.isCurrent, true),
+          eq(externalAccount.studentId, studentId),
+          eq(externalAccount.platform, "leetcode"),
+          eq(externalAccount.active, true),
         ),
       )
       .limit(1);
-    yearOfStudy = yearRow?.yearOfStudy ?? null;
-  }
 
-  const [activeGrant, hqAudiences] = await Promise.all([
-    findActiveCampusAdminGrant(db, row.student.userId),
-    getHqFieldAudiences(db),
-  ]);
-  const projectedStudent = project(
-    row.student as unknown as Record<string, unknown>,
-    "student",
-    scope.audience,
-    { hqAudiences },
-  );
-  const projectedProfile = profileRow
-    ? project(profileRow as unknown as Record<string, unknown>, "student_profile", scope.audience, {
-        hqAudiences,
+    const enrolmentRows = await db
+      .select({
+        id: enrolment.id,
+        campusId: batch.campusId,
+        campusName: campus.name,
+        campusDisplayLabel: campus.displayLabel,
+        batchId: enrolment.batchId,
+        batchLabel: batch.label,
+        sectionId: enrolment.sectionId,
+        sectionCode: section.code,
+        startsOn: enrolment.startsOn,
+        endsOn: enrolment.endsOn,
+        isActive: enrolment.isActive,
+        reason: enrolment.reason,
       })
-    : {};
+      .from(enrolment)
+      .innerJoin(batch, eq(batch.id, enrolment.batchId))
+      .innerJoin(campus, eq(campus.id, batch.campusId))
+      .leftJoin(section, eq(section.id, enrolment.sectionId))
+      .where(eq(enrolment.studentId, studentId))
+      .orderBy(desc(enrolment.isActive), desc(enrolment.startsOn), desc(enrolment.createdAt));
 
-  const profileCompletion = computeProfileCompletionPercent({
-    fullName: row.student.fullName,
-    officialEmail: row.student.officialEmail,
-    campusId: row.student.campusId,
-    rollNo: row.student.rollNo,
-    batchId: activeEnrolment?.batchId ?? null,
-    githubUrl: profileRow?.githubUrl,
-    linkedinUrl: profileRow?.linkedinUrl,
-    resumeUrl: profileRow?.resumeUrl,
-    leetcodeHandle: leetcodeRow?.handleNormalized ?? null,
+    const activeEnrolment = enrolmentRows.find((e) => e.isActive) ?? null;
+    let yearOfStudy: number | null = null;
+    if (activeEnrolment) {
+      const [yearRow] = await db
+        .select({ yearOfStudy: batchSessionYear.yearOfStudy })
+        .from(batchSessionYear)
+        .innerJoin(academicSession, eq(academicSession.id, batchSessionYear.sessionId))
+        .where(
+          and(
+            eq(batchSessionYear.batchId, activeEnrolment.batchId),
+            eq(academicSession.isCurrent, true),
+          ),
+        )
+        .limit(1);
+      yearOfStudy = yearRow?.yearOfStudy ?? null;
+    }
+
+    const [activeGrant, hqAudiences] = await Promise.all([
+      findActiveCampusAdminGrant(db, row.student.userId),
+      getHqFieldAudiences(db),
+    ]);
+    const projectedStudent = project(
+      row.student as unknown as Record<string, unknown>,
+      "student",
+      scope.audience,
+      { hqAudiences },
+    );
+    const projectedProfile = profileRow
+      ? project(
+          profileRow as unknown as Record<string, unknown>,
+          "student_profile",
+          scope.audience,
+          {
+            hqAudiences,
+          },
+        )
+      : {};
+
+    const profileCompletion = computeProfileCompletionPercent({
+      fullName: row.student.fullName,
+      officialEmail: row.student.officialEmail,
+      campusId: row.student.campusId,
+      rollNo: row.student.rollNo,
+      batchId: activeEnrolment?.batchId ?? null,
+      githubUrl: profileRow?.githubUrl,
+      linkedinUrl: profileRow?.linkedinUrl,
+      resumeUrl: profileRow?.resumeUrl,
+      leetcodeHandle: leetcodeRow?.handleNormalized ?? null,
+    });
+
+    return {
+      student: projectedStudent as StudentDetailView["student"],
+      campusLabel: row.campusDisplayLabel ?? row.campusName,
+      campusSlug: row.campusSlug,
+      batchId: activeEnrolment?.batchId ?? null,
+      batchLabel: activeEnrolment?.batchLabel ?? null,
+      yearOfStudy,
+      sectionId: activeEnrolment?.sectionId ?? null,
+      sectionCode: activeEnrolment?.sectionCode ?? null,
+      profile: projectedProfile,
+      leetcodeHandle: leetcodeRow?.handle ?? null,
+      profileCompletion,
+      enrolments: enrolmentRows.map((e) => ({
+        id: e.id,
+        campusId: e.campusId,
+        campusLabel: e.campusDisplayLabel ?? e.campusName,
+        batchId: e.batchId,
+        batchLabel: e.batchLabel,
+        sectionId: e.sectionId,
+        sectionCode: e.sectionCode,
+        startsOn: e.startsOn,
+        endsOn: e.endsOn,
+        isActive: e.isActive,
+        reason: e.reason,
+      })),
+      activeAdminGrant: activeGrant
+        ? { grantId: activeGrant.id, campusId: activeGrant.campusId!, title: activeGrant.title! }
+        : null,
+    };
   });
-
-  return {
-    student: projectedStudent as StudentDetailView["student"],
-    campusLabel: row.campusDisplayLabel ?? row.campusName,
-    campusSlug: row.campusSlug,
-    batchId: activeEnrolment?.batchId ?? null,
-    batchLabel: activeEnrolment?.batchLabel ?? null,
-    yearOfStudy,
-    sectionId: activeEnrolment?.sectionId ?? null,
-    sectionCode: activeEnrolment?.sectionCode ?? null,
-    profile: projectedProfile,
-    leetcodeHandle: leetcodeRow?.handle ?? null,
-    profileCompletion,
-    enrolments: enrolmentRows.map((e) => ({
-      id: e.id,
-      campusId: e.campusId,
-      campusLabel: e.campusDisplayLabel ?? e.campusName,
-      batchId: e.batchId,
-      batchLabel: e.batchLabel,
-      sectionId: e.sectionId,
-      sectionCode: e.sectionCode,
-      startsOn: e.startsOn,
-      endsOn: e.endsOn,
-      isActive: e.isActive,
-      reason: e.reason,
-    })),
-    activeAdminGrant: activeGrant
-      ? { grantId: activeGrant.id, campusId: activeGrant.campusId!, title: activeGrant.title! }
-      : null,
-  };
 }
 
 export interface StudentActivityItem {

@@ -54,9 +54,10 @@ export function AssessmentGrid({ context, rows, hq, maximum, campusAdminEntry }:
           });
         }}
       >
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
+        <div className="sm:overflow-x-auto">
+          <table className="block w-full text-left sm:table">
+            <caption className="sr-only">Assessment scores for the selected batch</caption>
+            <thead className="sr-only sm:not-sr-only">
               <tr>
                 <th>Roll number</th>
                 <th>Name</th>
@@ -64,15 +65,24 @@ export function AssessmentGrid({ context, rows, hq, maximum, campusAdminEntry }:
                 <th>Entry maximum</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="grid gap-3 sm:table-row-group">
               {rows.map((row, index) => (
-                <tr key={row.studentId}>
-                  <th className="p-2">{row.rollNo}</th>
-                  <td className="p-2">{row.name}</td>
-                  <td className="p-2">
+                <tr
+                  key={row.studentId}
+                  className="grid rounded-card border border-border-subtle p-3 sm:table-row sm:border-0 sm:p-0"
+                >
+                  <th scope="row" className="p-2 break-words">
+                    {row.rollNo}
+                  </th>
+                  <td className="min-w-0 p-2 break-words">
+                    <span className="block font-medium sm:hidden">Name</span>
+                    {row.name}
+                  </td>
+                  <td className="min-w-0 p-2">
+                    <span className="mb-1 block font-medium sm:hidden">Score</span>
                     <input
                       aria-label={`Score ${row.rollNo}`}
-                      className="w-28 rounded border p-2"
+                      className="w-full rounded border p-2 sm:w-28"
                       type="number"
                       min="0"
                       max={row.maximum}
@@ -92,7 +102,10 @@ export function AssessmentGrid({ context, rows, hq, maximum, campusAdminEntry }:
                       }}
                     />
                   </td>
-                  <td>{row.maximum}</td>
+                  <td className="p-2">
+                    <span className="block font-medium sm:hidden">Entry maximum</span>
+                    {row.maximum}
+                  </td>
                 </tr>
               ))}
             </tbody>

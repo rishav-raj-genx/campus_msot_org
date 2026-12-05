@@ -5,7 +5,7 @@ export const notificationPayloadSchema = z.strictObject({
   message: z.string().min(1),
   href: z
     .string()
-    .regex(/^\/app\/[a-zA-Z0-9_/?=&.-]+$/)
+    .regex(/^(?:\/app\/[a-zA-Z0-9_/?=&.-]+|\/api\/v1\/exports\/download\/[a-f0-9-]{36})$/)
     .refine((v) => !v.includes("..") && !v.includes("//")),
 });
 export type NotificationPayload = z.infer<typeof notificationPayloadSchema>;

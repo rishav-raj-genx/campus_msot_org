@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb, schema, type Executor } from "@campus-msot/db";
 
 import { action, can, ForbiddenError, NotFoundError, type Scope, type Viewer } from "../authz";
+import { auditedRead } from "../authz/read-audit";
 import { assertValidScope } from "../dal";
 import { getSetting } from "../settings";
 
@@ -238,24 +239,26 @@ export async function getStudentOpportunity(
   db: Executor = getDb(),
   now = new Date(),
 ) {
-  const context = await studentContext(viewer, scope, db);
-  const [row] = await db
-    .select({
-      opportunity: schema.opportunity,
-      campusName: schema.campus.name,
-      bookmarked: sql<boolean>`EXISTS (SELECT 1 FROM opportunity_bookmark bookmark WHERE bookmark.opportunity_id = ${schema.opportunity.id} AND bookmark.student_id = ${context.studentId}::uuid)`,
-    })
-    .from(schema.opportunity)
-    .leftJoin(schema.campus, eq(schema.campus.id, schema.opportunity.ownerCampusId))
-    .where(
-      and(
-        eq(schema.opportunity.id, id),
-        filterPredicate(opportunityFiltersSchema.parse({}), context, now),
-      ),
-    )
-    .limit(1);
-  if (!row) throw new NotFoundError("Opportunity not found.");
-  return row;
+  return auditedRead(scope, id, db, async () => {
+    const context = await studentContext(viewer, scope, db);
+    const [row] = await db
+      .select({
+        opportunity: schema.opportunity,
+        campusName: schema.campus.name,
+        bookmarked: sql<boolean>`EXISTS (SELECT 1 FROM opportunity_bookmark bookmark WHERE bookmark.opportunity_id = ${schema.opportunity.id} AND bookmark.student_id = ${context.studentId}::uuid)`,
+      })
+      .from(schema.opportunity)
+      .leftJoin(schema.campus, eq(schema.campus.id, schema.opportunity.ownerCampusId))
+      .where(
+        and(
+          eq(schema.opportunity.id, id),
+          filterPredicate(opportunityFiltersSchema.parse({}), context, now),
+        ),
+      )
+      .limit(1);
+    if (!row) throw new NotFoundError("Opportunity not found.");
+    return row;
+  });
 }
 
 export async function listSavedOpportunities(

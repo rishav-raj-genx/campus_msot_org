@@ -575,6 +575,7 @@ describe("Field registry and project()", () => {
       "rate_limit_bucket",
       "import_job",
       "import_job_row",
+      "export_job", // Owner-only job metadata; snapshots/bytes never enter generic DTOs.
       "worker_heartbeat",
       "handle_conflict",
       "field_visibility_override",

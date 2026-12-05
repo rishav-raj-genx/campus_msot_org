@@ -12,7 +12,8 @@ import {
   type Executor,
 } from "@campus-msot/db";
 
-import type { Logger } from "../log";
+import { withLogContext, type Logger } from "../log";
+import { reportError } from "../observability/server";
 
 export interface JobContext {
   readonly db: Database;
@@ -74,31 +75,44 @@ export async function registerJob<T extends object>(
     const parsed = definition.schema.safeParse(job.data);
     try {
       if (!parsed.success) throw new JobFailureError("job_failed");
-      const result = await definition.handler(parsed.data, context);
-      dependencies.logger.info(
-        { event: "job.completed", queue: definition.name, jobId: job.id, attempt: context.attempt },
+      const result = await withLogContext(job.id, () => definition.handler(parsed.data, context));
+      context.logger.info(
+        {
+          event: "job.completed",
+          queue: definition.name,
+          jobId: job.id,
+          requestId: job.id,
+          attempt: context.attempt,
+        },
         "job completed",
       );
       return result;
     } catch (error) {
+      reportError(error, job.id);
       const reason = error instanceof JobFailureError ? error.reason : "job_failed";
       const final = job.retryCount >= job.retryLimit;
       if (final && parsed.success) {
         try {
-          await definition.onFinalFailure?.(parsed.data, context);
+          await withLogContext(job.id, () => definition.onFinalFailure?.(parsed.data, context));
         } catch {
-          dependencies.logger.error(
-            { event: "job.final_failure_record_failed", queue: definition.name, jobId: job.id },
+          context.logger.error(
+            {
+              event: "job.final_failure_record_failed",
+              queue: definition.name,
+              jobId: job.id,
+              requestId: job.id,
+            },
             "final failure could not be recorded",
           );
           throw new JobFailureError("job_failed");
         }
       }
-      dependencies.logger.error(
+      context.logger.error(
         {
           event: "job.failed",
           queue: definition.name,
           jobId: job.id,
+          requestId: job.id,
           attempt: context.attempt,
           final,
           reason,
@@ -117,6 +131,7 @@ export interface WorkerRuntime {
   readonly boss: PgBoss;
   readonly id: string;
   readonly stop: () => Promise<void>;
+  readonly healthy: () => boolean;
 }
 
 export async function writeWorkerHeartbeat(
@@ -162,10 +177,12 @@ export async function startJobWorker(options: {
     throw error;
   }
   let heartbeatPending: Promise<void> = Promise.resolve();
+  let lastHeartbeat = Date.now();
   const timer = setInterval(() => {
     heartbeatPending = heartbeatPending
       .then(async () => {
         await writeWorkerHeartbeat(options.db, id, startedAt);
+        lastHeartbeat = Date.now();
         options.logger.info({ event: "worker.heartbeat", workerId: id }, "worker running");
       })
       .catch(() => {
@@ -179,6 +196,7 @@ export async function startJobWorker(options: {
   return {
     boss,
     id,
+    healthy: () => !stopping && Date.now() - lastHeartbeat < 45_000,
     stop: () =>
       (stopping ??= (async () => {
         clearInterval(timer);

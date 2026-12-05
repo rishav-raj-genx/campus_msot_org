@@ -6,6 +6,8 @@ import {
   type ReadinessListQuery,
 } from "@campus-msot/core/scoring";
 
+import { ExportMenu } from "@/components/exports/export-menu";
+
 export interface StaffReadinessOverviewProps {
   readonly rows: readonly ReadinessListRow[];
   readonly filtered: readonly ReadinessListRow[];
@@ -163,9 +165,7 @@ export function StaffReadinessOverview({
           <button className="rounded bg-primary-solid px-4 py-2 text-on-primary">Apply</button>
         </form>
         <p>{filtered.length} matching students</p>
-        <Link href={exportHref} className="text-accent-text underline">
-          Export filtered CSV
-        </Link>
+        <ExportMenu csvHref={exportHref} csvLabel="Export filtered CSV" />
         <div className="overflow-x-auto" role="region" aria-label="Readiness students" tabIndex={0}>
           <table className="w-full min-w-[42rem] text-left text-sm">
             <thead>

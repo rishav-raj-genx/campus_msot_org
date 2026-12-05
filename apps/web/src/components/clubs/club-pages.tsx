@@ -12,6 +12,7 @@ import {
 
 import { ClubEditor, type ClubEditorInitial, type ClubStudentOption } from "./club-editor";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { StatusChip } from "@/components/ui/status-chip";
 import { checkAdminZoneAccess, checkHqZoneAccess } from "@/lib/zone-guards";
@@ -36,6 +37,7 @@ export async function ClubAdminPage({ zone, id, newItem = false }: ClubAdminPage
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">Clubs</h1>
+          <ExportMenu csvHref="/api/v1/exports/clubs.csv" />
           <Link
             className="rounded-md bg-primary-solid px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-solid-hover"
             href={`${base}/new`}

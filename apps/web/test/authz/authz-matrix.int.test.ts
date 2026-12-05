@@ -6,11 +6,11 @@
  * 3. Executes every matrix row against all 9 integration DB fixtures and asserts no `forbiddenKeys`.
  * 4. Exercises `tamper()` helpers against DS-1 campus isolation, cohort scope, and field projectors.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -46,11 +46,12 @@ import {
   seedAuthzFixtures,
   tamper,
   withAuthzRollback,
-  type AuthzFixtureId,
-  type AuthzFixtureSet,
 } from "@campus-msot/core/authz/testing";
 import {
   getCampusOverview,
+  getHqComparison,
+  getHqSnapshotTrends,
+  getReport,
   listFollowup,
   listCampusTeam,
   listAuditFeed,
@@ -60,12 +61,11 @@ import {
   listStudents,
 } from "@campus-msot/core/dal";
 import { getPublicEventBySlug, listPublicEvents } from "@campus-msot/core/events";
-import { AUDIT_LIST, FOLLOWUP_LIST } from "@campus-msot/core/list";
+import { AUDIT_LIST, FOLLOWUP_LIST, REPORT_KEYS, REPORT_LIST } from "@campus-msot/core/list";
 import { setSetting } from "@campus-msot/core/settings";
 import { createWorkDraftAction, submitWorkAction, reviewWorkAction } from "@campus-msot/core/work";
 
-import { ACADEMIC_ACTION_PROBES } from "./academic-probes";
-import { ASSESSMENT_ACTION_PROBES } from "./assessment-probes";
+import { ACTION_PROBES } from "./action-probes";
 import { ACADEMIC_FORBIDDEN_KEYS } from "./authz.matrix";
 import {
   AUTHZ_MATRIX,
@@ -74,37 +74,25 @@ import {
   type AuthzMatrixRow,
   type MatrixOutcome,
 } from "./authz.matrix";
-import { CLUB_AND_LANDING_ACTION_PROBES } from "./club-landing-probes";
-import { CODEFORCES_ACTION_PROBES } from "./codeforces-probes";
-import { EVENT_ACTION_PROBES } from "./event-probes";
-import { GITHUB_ACTION_PROBES } from "./github-probes";
-import { HANDLE_ACTION_PROBES } from "./handle-probes";
-import {
-  HQ_ACTION_PROBES,
-  HQ_ADMIN_ACTION_PROBES,
-  HQ_SETTINGS_ACTION_PROBES,
-  probeDeps,
-  type Probe,
-  type Tx,
-} from "./hq-probes";
-import {
-  IMPORT_ACTION_PROBES,
-  IMPORT_PROBE_DOMAIN,
-  insertProbeImportJob,
-  prepareImportWorld,
-} from "./import-probes";
-import { JOB_ACTION_PROBES } from "./jobs-probes";
-import { ONBOARDING_ACTION_PROBES } from "./onboarding-probes";
-import { OPPORTUNITY_ACTION_PROBES } from "./opportunity-probes";
-import { SCORING_ACTION_PROBES } from "./scoring-probes";
-import { STUDENT_ACTION_PROBES } from "./student-probes";
-import { WORK_ACTION_PROBES } from "./work-probes";
+import { probeDeps, type Probe, type Tx } from "./hq-probes";
+import { IMPORT_PROBE_DOMAIN, insertProbeImportJob, prepareImportWorld } from "./import-probes";
+
+import type { Transaction, AuthzFixtureId, AuthzFixtureSet } from "@campus-msot/core/authz/testing";
 
 import { GET as getHealth } from "@/app/api/health/route";
 import { requestActivationAction, verifyActivationAction } from "@/lib/activation-actions";
+import {
+  handleGetExportDownload,
+  handleGetExportNotices,
+  handleGetExportOptions,
+  handleGetExportStatus,
+  handlePostExportPdf,
+} from "@/lib/api-export-pdf";
 import { handleGetExportCsv } from "@/lib/api-exports";
 import { handleGetImportReport } from "@/lib/api-import-report";
 import { handleGetMe } from "@/lib/api-me";
+import { handlePostOwnExport } from "@/lib/api-own-export";
+import { handleReadiness as getReady } from "@/lib/api-ready";
 import { handleGithubCallback } from "@/lib/github-callback";
 import {
   correctStudentHandleAction,
@@ -160,26 +148,6 @@ import "@/lib/event-actions";
 import "@/lib/landing-actions";
 import "@/app/api/v1/me/route";
 import { proxy } from "@/proxy";
-
-const ACTION_PROBES: Readonly<Record<string, Probe>> = {
-  ...WORK_ACTION_PROBES,
-  ...ACADEMIC_ACTION_PROBES,
-  ...ASSESSMENT_ACTION_PROBES,
-  ...SCORING_ACTION_PROBES,
-  ...CODEFORCES_ACTION_PROBES,
-  ...GITHUB_ACTION_PROBES,
-  ...HQ_ACTION_PROBES,
-  ...HQ_ADMIN_ACTION_PROBES,
-  ...HQ_SETTINGS_ACTION_PROBES,
-  ...STUDENT_ACTION_PROBES,
-  ...IMPORT_ACTION_PROBES,
-  ...HANDLE_ACTION_PROBES,
-  ...ONBOARDING_ACTION_PROBES,
-  ...OPPORTUNITY_ACTION_PROBES,
-  ...EVENT_ACTION_PROBES,
-  ...CLUB_AND_LANDING_ACTION_PROBES,
-  ...JOB_ACTION_PROBES,
-};
 
 function findWebHandlerFiles(dir: string, suffix: string): string[] {
   if (!existsSync(dir)) return [];
@@ -387,6 +355,12 @@ async function assertRouteExecution(
   expect(proxyResponse.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   expect(proxyResponse.headers.get("cache-control")).toBe("private, no-store");
 
+  if (row.key === "route.api.ready") {
+    const res = await getReady(req, () => tx.execute(sql`SELECT 1`));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ready" });
+    return;
+  }
   if (row.key === "route.api.health") {
     const res = getHealth();
     expect(res.status).toBe(200);
@@ -465,6 +439,109 @@ async function assertRouteExecution(
         expect(audit?.action, label).toBe("export.csv");
       }
     });
+    return;
+  }
+
+  if (
+    [
+      "api.exports.pdf",
+      "api.exports.status",
+      "api.exports.download",
+      "api.exports.notices",
+      "api.exports.options",
+      "api.exports.own",
+    ].includes(row.key)
+  ) {
+    const deps = {
+      db: tx,
+      getViewer: async (r: Request) =>
+        getViewer({ auth: fixtureSet.auth, headers: r.headers, db: tx }),
+      withTransaction: async <T>(fn: (sp: Transaction) => Promise<T>) => fn(tx as Transaction),
+    };
+    if (row.key === "api.exports.own") {
+      const response = await handlePostOwnExport(
+        new Request(req.url, {
+          method: "POST",
+          headers: {
+            cookie: entry.cookie ?? "",
+            origin: fixtureSet.baseURL,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ format: "json" }),
+        }),
+        deps,
+      );
+      expect(response.status, `${row.key} (${fixtureId})`).toBe(
+        expected === "allow" ? 200 : fixtureId === "anon" ? 401 : 403,
+      );
+      if (expected === "allow") {
+        const body: unknown = await response.json();
+        expect(body).toHaveProperty("profile.id", entry.studentId);
+        for (const other of Object.values(fixtureSet.fixtures))
+          if (other.studentId && other.studentId !== entry.studentId)
+            expect(JSON.stringify(body)).not.toContain(other.studentId);
+      }
+    } else if (row.key === "api.exports.options") {
+      const response = await handleGetExportOptions(req, deps);
+      expect(response.status, `${row.key} (${fixtureId})`).toBe(
+        expected === "allow" ? 200 : fixtureId === "anon" ? 401 : 403,
+      );
+    } else if (row.key === "api.exports.pdf") {
+      const response = await handlePostExportPdf(
+        new Request(req.url, {
+          method: "POST",
+          headers: {
+            cookie: entry.cookie ?? "",
+            origin: fixtureSet.baseURL,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ columns: ["fullName"] }),
+        }),
+        deps,
+      );
+      expect(response.status, `${row.key} (${fixtureId})`).toBe(
+        expected === "allow" ? 202 : fixtureId === "anon" ? 401 : 403,
+      );
+    } else if (row.key === "api.exports.notices") {
+      const response = await handleGetExportNotices(req, deps);
+      expect(response.status, `${row.key} (${fixtureId})`).toBe(
+        expected === "allow" ? 200 : fixtureId === "anon" ? 401 : 403,
+      );
+    } else {
+      const owner = fixtureSet.fixtures.caG.viewer;
+      if (!owner.authenticated) throw new Error("Missing export owner.");
+      const ownerScope = await scopeFor(owner, "students", "read", { db: tx });
+      const [job] = await tx
+        .insert(schema.exportJob)
+        .values({
+          requestedBy: owner.userId,
+          listKey: "students",
+          filters: {},
+          scope: {
+            campusIds: ownerScope.campusIds === "all" ? "all" : [...ownerScope.campusIds],
+            audience: ownerScope.audience,
+          },
+          columns: ["fullName"],
+          rowCount: 1,
+          containsSensitive: false,
+          status: "ready",
+          file: Buffer.from("%PDF-test"),
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })
+        .returning();
+      if (!job) throw new Error("Missing export fixture.");
+      const path = row.key === "api.exports.status" ? "status" : "download";
+      const handler = path === "status" ? handleGetExportStatus : handleGetExportDownload;
+      const response = await handler(
+        new Request(`${fixtureSet.baseURL}/api/v1/exports/${path}/${job.id}`, {
+          headers: { cookie: entry.cookie ?? "" },
+        }),
+        deps,
+      );
+      expect(response.status, `${row.key} (${fixtureId})`).toBe(
+        expected === "allow" ? 200 : fixtureId === "anon" ? 401 : 404,
+      );
+    }
     return;
   }
 
@@ -620,6 +697,95 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       }
     }));
 
+  it("reports (22.3): all nine real CSV endpoints, campus isolation, member denials and audited tampering", () =>
+    withAuthzRollback(async (tx) => {
+      const world = await seedAuthzFixtures(tx);
+      for (const actor of AUTHZ_FIXTURE_IDS) {
+        const fixture = world.fixtures[actor];
+        for (const key of REPORT_KEYS) {
+          const response = await handleGetExportCsv(
+            buildRequest(world.baseURL, `/api/v1/exports/reports.${key}.csv`, {
+              cookie: fixture.cookie,
+            }),
+            { getViewer: () => Promise.resolve(fixture.viewer), db: tx },
+          );
+          const admin = ["caG", "presG", "caJ", "sa"].includes(actor);
+          expect(response.status, `${actor}/${key}`).toBe(
+            actor === "anon" ? 401 : admin ? 200 : 403,
+          );
+          if (admin) {
+            const scope = await scopeFor(fixture.viewer, "reports", "read", { db: tx });
+            const data = await getReport(
+              scope,
+              key,
+              { ...REPORT_LIST.defaults(), pageSize: 100 },
+              tx,
+            );
+            if (actor !== "sa")
+              expect(
+                data.rows.every(
+                  (row) =>
+                    row.campusId === (actor === "caJ" ? world.campuses.J.id : world.campuses.G.id),
+                ),
+              ).toBe(true);
+          }
+          const csv = await response.text();
+          if (actor === "presG") {
+            expect(csv).not.toContain("active_backlogs");
+            expect(csv).not.toContain("low_attendance");
+          }
+        }
+      }
+      const denied = await handleGetExportCsv(
+        buildRequest(
+          world.baseURL,
+          `/api/v1/exports/reports.action-required.csv?campusId=${world.campuses.J.id}`,
+          { cookie: world.fixtures.caG.cookie },
+        ),
+        { getViewer: () => Promise.resolve(world.fixtures.caG.viewer), db: tx },
+      );
+      expect(denied.status).toBe(403);
+      expect(
+        (
+          await tx.select().from(schema.auditLog).where(eq(schema.auditLog.action, "authz.denied"))
+        ).some((row) => row.campusId === world.campuses.G.id),
+      ).toBe(true);
+    }));
+
+  it("HQ comparison (22.2): aggregate-only HQ payloads and direct DAL denials for every other role", () =>
+    withAuthzRollback(async (tx) => {
+      const world = await seedAuthzFixtures(tx);
+      for (const actor of AUTHZ_FIXTURE_IDS) {
+        const scope = await scopeFor(
+          world.fixtures[actor].viewer,
+          actor === "anon" ? "public" : actor.startsWith("stu") ? "directory" : "students",
+          "read",
+          { db: tx },
+        );
+        if (actor !== "sa") {
+          await expect(getHqComparison(scope, {}, tx)).rejects.toBeInstanceOf(ForbiddenError);
+          await expect(getHqSnapshotTrends(scope, {}, tx)).rejects.toBeInstanceOf(ForbiddenError);
+        } else {
+          const rows = await getHqComparison(scope, { campusId: world.campuses.G.id }, tx);
+          expect(rows).toHaveLength(1);
+          expect(scope.campusIds).toBe("all");
+          assertNoForbiddenKeys(
+            rows,
+            [
+              "studentId",
+              "fullName",
+              "rollNo",
+              "officialEmail",
+              "phone",
+              "privateNote",
+              "attendancePct",
+            ],
+            "HQ comparison",
+          );
+        }
+      }
+    }));
+
   it("campus overview (21.2): real admin scopes stay local, HQ selects one campus, and member scopes are denied", () =>
     withAuthzRollback(async (tx) => {
       const world = await seedAuthzFixtures(tx);
@@ -724,6 +890,31 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       routeKeys,
       matrix: AUTHZ_MATRIX,
     });
+
+    const covered = new Set(AUTHZ_MATRIX.map((row) => row.key));
+    const entries = getRegisteredActions().filter((entry) => !entry.key.startsWith("test."));
+    writeFileSync(
+      "/tmp/p24-authz-coverage.json",
+      JSON.stringify(
+        {
+          actions: entries
+            .filter((entry) => entry.kind === "action")
+            .map((entry) => ({ key: entry.key, covered: covered.has(entry.key) })),
+          handlers: entries
+            .filter((entry) => entry.kind === "route")
+            .map((entry) => ({ key: entry.key, covered: covered.has(entry.key) })),
+          routes: ROUTE_MANIFEST.map((entry) => ({
+            key: entry.key,
+            pattern: entry.pattern,
+            covered: covered.has(entry.key),
+          })),
+          matrixRows: AUTHZ_MATRIX.length,
+          missing: [...actionKeys, ...routeKeys].filter((key) => !covered.has(key)),
+        },
+        null,
+        2,
+      ),
+    );
 
     // Negative checks on the coverage gate itself: missing action / missing route / duplicate row
     expect(() =>
@@ -1595,7 +1786,7 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       const caRes = await handleGetExportCsv(
         new Request(
           `${fixtureSet.baseURL}/api/v1/exports/students.csv?page=99&pageSize=25&status=active&status=invited`,
-          { headers: { "x-request-id": "exp-ca-1" } },
+          { headers: { "x-request-id": "00000000-0000-4000-8000-000000000001" } },
         ),
         depsFor(caG.viewer),
       );
@@ -1613,7 +1804,9 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
         .select()
         .from(schema.auditLog)
         .where(eq(schema.auditLog.action, "export.csv"));
-      const caAudit = exportAudits.find((a) => a.requestId === "exp-ca-1");
+      const caAudit = exportAudits.find(
+        (a) => a.requestId === "00000000-0000-4000-8000-000000000001",
+      );
       expect(caAudit).toBeDefined();
       expect(caAudit?.entityType).toBe("export");
       expect(caAudit?.campusId).toBe(fixtureSet.campuses.G.id);
@@ -1629,7 +1822,7 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       // President (campus_admin_student) export drops staff-only contact/deactivation columns
       const presRes = await handleGetExportCsv(
         new Request(`${fixtureSet.baseURL}/api/v1/exports/students.csv`, {
-          headers: { "x-request-id": "exp-pres-1" },
+          headers: { "x-request-id": "00000000-0000-4000-8000-000000000002" },
         }),
         depsFor(presG.viewer),
       );
@@ -1637,7 +1830,7 @@ describe("Authorization Matrix Harness (Prompt 5.5)", () => {
       await presRes.text();
       const presAudit = (
         await tx.select().from(schema.auditLog).where(eq(schema.auditLog.action, "export.csv"))
-      ).find((a) => a.requestId === "exp-pres-1");
+      ).find((a) => a.requestId === "00000000-0000-4000-8000-000000000002");
       expect((presAudit?.meta as { columns: string[] }).columns).not.toContain("phone");
 
       // Campus Admin tampering ?campusId=<J> → 403 + authz.denied

@@ -73,7 +73,7 @@ export interface AuthzFixtureSet {
 }
 
 const DEFAULT_BASE_URL = "http://localhost:3000";
-const FIXTURE_PASSWORD = "matrix-test-passphrase-2026";
+export const AUTHZ_FIXTURE_PASSWORD = "matrix-test-passphrase-2026";
 const silentLogger = createLogger({ name: "authz-matrix-fixtures", level: "silent" });
 
 async function createSignedInSession(
@@ -84,7 +84,6 @@ async function createSignedInSession(
     readonly name: string;
     readonly email: string;
     readonly ipOctet: number;
-    readonly twoFactorEnabled?: boolean;
   },
 ) {
   const userRow = await makeUser(db, {
@@ -92,26 +91,17 @@ async function createSignedInSession(
     email: options.email.toLowerCase(),
     emailVerified: true,
     status: "active",
-    twoFactorEnabled: options.twoFactorEnabled ?? false,
+    twoFactorEnabled: false,
   });
   const ctx = await auth.$context;
   await db.insert(schema.account).values({
     userId: userRow.id,
     accountId: userRow.id,
     providerId: "credential",
-    password: await ctx.password.hash(FIXTURE_PASSWORD),
+    password: await ctx.password.hash(AUTHZ_FIXTURE_PASSWORD),
   });
 
-  if (options.twoFactorEnabled) {
-    await db.insert(schema.twoFactor).values({
-      userId: userRow.id,
-      secret: "matrix-encrypted-totp-secret-placeholder",
-      backupCodes: "matrix-encrypted-backup-codes-placeholder",
-    });
-  }
-
-  // Better Auth issues a pending 2FA cookie if twoFactorEnabled is true before sign-in completes,
-  // so sign in with credential first or create a direct session row when TOTP is already enrolled.
+  // Grant fixtures enroll MFA after credential sign-in; real MFA challenges have separate E2E.
   const signInRes = await auth.handler(
     new Request(`${baseURL}/api/auth/sign-in/email`, {
       method: "POST",
@@ -121,28 +111,14 @@ async function createSignedInSession(
         "x-forwarded-for": `203.0.113.${options.ipOctet}`,
         "user-agent": "authz-matrix-fixture",
       },
-      body: JSON.stringify({ email: options.email.toLowerCase(), password: FIXTURE_PASSWORD }),
+      body: JSON.stringify({
+        email: options.email.toLowerCase(),
+        password: AUTHZ_FIXTURE_PASSWORD,
+      }),
     }),
   );
 
-  let cookiePair = (signInRes.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
-  if (options.twoFactorEnabled) {
-    // Sign-in with twoFactorEnabled sets two_factor challenge instead of session token; sign in
-    // temporarily without twoFactorEnabled OR set twoFactorEnabled after sign-in inside the DB tx.
-    const sessionRow = await db
-      .insert(schema.session)
-      .values({
-        token: randomBytes(24).toString("hex"),
-        userId: userRow.id,
-        expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000),
-      })
-      .returning();
-    const token = sessionRow[0]!.token;
-    // Let Better Auth issue a genuine signed cookie by performing signIn before enabling 2FA?
-    // Even simpler: callers can pass twoFactorEnabled after sign-in in seedAuthzFixtures.
-    void token;
-    cookiePair = "";
-  }
+  const cookiePair = (signInRes.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 
   return { userRow, cookiePair };
 }

@@ -13,6 +13,7 @@ import {
 
 import { OpportunityEditor, type OpportunityEditorInitial } from "./opportunity-editor";
 
+import { ExportMenu } from "@/components/exports/export-menu";
 import { PermissionDenied } from "@/components/ui/feedback";
 import { readHqCampusFilter } from "@/lib/hq-campus-filter";
 import { checkAdminZoneAccess, checkHqZoneAccess } from "@/lib/zone-guards";
@@ -44,16 +45,14 @@ export async function OpportunityPage({
     const query = OPPORTUNITY_LIST.fromSearchParams(search);
     const rows = await listAdminOpportunityRows(scope, query);
     return (
-      <main className="space-y-5">
+      <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">Opportunities</h1>
           <div className="flex flex-wrap gap-2">
-            <a
-              className="rounded-md border px-4 py-2"
-              href={`/api/v1/exports/opportunities.csv?${OPPORTUNITY_LIST.toSearchParams(query)}`}
-            >
-              Export CSV
-            </a>
+            <ExportMenu
+              csvHref={`/api/v1/exports/opportunities.csv?${OPPORTUNITY_LIST.toSearchParams(query)}`}
+              csvLabel="Export CSV"
+            />
             <Link className="rounded-md border px-4 py-2" href={`${base}/new`}>
               New listing
             </Link>
@@ -92,7 +91,7 @@ export async function OpportunityPage({
             ))}
           </ul>
         )}
-      </main>
+      </div>
     );
   }
   const item = id
@@ -153,7 +152,7 @@ export async function OpportunityPage({
         }
       : undefined;
   return (
-    <main className="space-y-4">
+    <div className="space-y-4">
       <Link className="underline" href={base}>
         ← All opportunities
       </Link>
@@ -168,6 +167,6 @@ export async function OpportunityPage({
         campuses={campuses}
         {...(initial ? { initial } : {})}
       />
-    </main>
+    </div>
   );
 }

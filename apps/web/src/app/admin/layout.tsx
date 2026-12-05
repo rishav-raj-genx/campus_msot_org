@@ -4,6 +4,7 @@ import { getSetting } from "@campus-msot/core/settings";
 
 import type { ReactNode } from "react";
 
+import { ExportNotifications } from "@/components/exports/pdf-export";
 import { PublicShellLayout } from "@/components/shells/public-shell-layout";
 import { AdminShellLayout } from "@/components/shells/zone-shell-layouts";
 import { buttonClasses } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export default async function AdminZoneLayout({ children }: Readonly<{ children:
       viewerEmail={access.data.viewer.email}
       campusName={access.data.campusName}
     >
+      <ExportNotifications />
       {children}
     </AdminShellLayout>
   );

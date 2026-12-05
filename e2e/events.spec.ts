@@ -13,6 +13,7 @@ import {
   signIn,
   signInSuperAdmin,
 } from "./support/hq";
+import { clearStudentPlatformData } from "./support/platform-cleanup";
 
 test("events: HQ global/public events, speaker consent, campus isolation, /app/events and CSV export", async ({
   page,
@@ -297,9 +298,7 @@ test("events: HQ global/public events, speaker consent, campus isolation, /app/e
     await db
       .delete(schema.enrolment)
       .where(inArray(schema.enrolment.studentId, [stuGRow.id, stuJRow.id]));
-    await db
-      .delete(schema.externalAccount)
-      .where(inArray(schema.externalAccount.studentId, [stuGRow.id, stuJRow.id]));
+    for (const id of [stuGRow.id, stuJRow.id]) await clearStudentPlatformData(db, id);
     await db
       .delete(schema.studentProfile)
       .where(inArray(schema.studentProfile.studentId, [stuGRow.id, stuJRow.id]));
